@@ -1,0 +1,89 @@
+// One entry point for the three ways to reach a browser: launch a dedicated Chrome, attach to a DevTools endpoint,
+// or wait for the webhand extension in the user's own Chrome.
+import { Browser } from "./browser.js";
+import { WebhandError } from "./errors.js";
+import { type LaunchOptions, launchChrome } from "./launch.js";
+import { connectCdp } from "./transport/cdp.js";
+import { listenForExtension } from "./transport/extension.js";
+
+/** Where the browser is. */
+export type BrowserTarget =
+  | ({ kind: "launch" } & LaunchOptions)
+  | { kind: "cdp"; url: string }
+  | { kind: "extension"; timeoutMs?: number; ports?: readonly number[] };
+
+/** A connected browser and what to do to let it go. */
+export interface Connection {
+  browser: Browser;
+  /** Closes the session's pages, disconnects, and stops a launched Chrome. */
+  close(): Promise<void>;
+  /** For diagnostics: how it is connected. */
+  describe: string;
+}
+
+/**
+ * Parses WEBHAND_BROWSER-style text: "launch", "headed" (a launched Chrome with a window), "extension",
+ * "cdp:ws://..." or "cdp:http://127.0.0.1:9222".
+ */
+export function parseBrowserTarget(text: string | undefined): BrowserTarget {
+  const value = (text ?? "launch").trim();
+  if (value === "launch" || value === "headless") return { kind: "launch", headless: true };
+  if (value === "headed") return { kind: "launch", headless: false };
+  if (value === "extension") return { kind: "extension" };
+  if (value.startsWith("cdp:")) return { kind: "cdp", url: value.slice(4) };
+  throw new WebhandError("INVALID_INPUT", `Unknown browser "${value}". Use launch, headed, extension or cdp:<url>.`);
+}
+
+/** Resolves an http://host:port DevTools address to its browser WebSocket URL. */
+async function browserWebSocketUrl(url: string): Promise<string> {
+  if (url.startsWith("ws://") || url.startsWith("wss://")) return url;
+  const response = await fetch(new URL("/json/version", url)).catch((error: unknown) => {
+    throw new WebhandError("NOT_CONNECTED", `No DevTools endpoint at ${url}: ${error instanceof Error ? error.message : String(error)}.`);
+  });
+  const body = (await response.json()) as { webSocketDebuggerUrl?: string };
+  if (!body.webSocketDebuggerUrl) throw new WebhandError("NOT_CONNECTED", `${url} did not report a browser WebSocket URL.`);
+  return body.webSocketDebuggerUrl;
+}
+
+/** Connects to a browser and returns a Browser for one session. */
+export async function connect(target: BrowserTarget, group = "webhand"): Promise<Connection> {
+  if (target.kind === "launch") {
+    const chrome = await launchChrome(target);
+    try {
+      const transport = await connectCdp(chrome.webSocketUrl);
+      const browser = Browser.open(transport, group);
+      return {
+        browser,
+        describe: `launched Chrome (pid ${chrome.pid}, ${target.headless === false ? "headed" : "headless"})`,
+        close: async () => {
+          await browser.close().catch(() => undefined);
+          await chrome.close();
+        },
+      };
+    } catch (error) {
+      await chrome.close();
+      throw error;
+    }
+  }
+  if (target.kind === "cdp") {
+    const transport = await connectCdp(await browserWebSocketUrl(target.url));
+    const browser = Browser.open(transport, group);
+    return { browser, describe: `DevTools endpoint ${target.url}`, close: () => browser.close() };
+  }
+  const listener = await listenForExtension(target.ports ? { ports: target.ports } : {});
+  try {
+    const transport = await listener.next(target.timeoutMs ?? 35_000);
+    const browser = Browser.open(transport, group);
+    return {
+      browser,
+      describe: `extension ${transport.hello.extensionVersion} on port ${listener.port}`,
+      close: async () => {
+        await browser.close().catch(() => undefined);
+        await listener.close();
+      },
+    };
+  } catch (error) {
+    await listener.close();
+    throw error;
+  }
+}

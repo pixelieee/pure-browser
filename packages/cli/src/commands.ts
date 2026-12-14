@@ -1,0 +1,411 @@
+// The command registry: every webhand command, declared once. The CLI, the daemon and the MCP server all run these.
+import { writeFile } from "node:fs/promises";
+import { resolve as resolvePath } from "node:path";
+import type { ActionReport } from "@webhand/protocol";
+import { type Page, WebhandError, actions, observe } from "@webhand/driver";
+import type { Args, Param } from "./args.js";
+import { formatPage, formatReport } from "./format.js";
+import type { Session } from "./session.js";
+
+/** What a command returns: text for a model, data for --json, and an optional image. */
+export interface Output {
+  text: string;
+  data: unknown;
+  image?: { data: string; mime: string };
+}
+
+/** One command. */
+export interface Command {
+  name: string;
+  summary: string;
+  params: Param[];
+  run(session: Session, args: Args): Promise<Output>;
+}
+
+const PAGE: Param = { name: "page", type: "string", description: "Page id (p1, p2, ...). Default: the current page." };
+const EPOCH: Param = {
+  name: "epoch",
+  type: "string",
+  description: "Epoch the ref was read in; a stale ref then fails instead of hitting a new element.",
+};
+const TARGET: Param = {
+  name: "target",
+  type: "string",
+  positional: true,
+  required: true,
+  description: "Element: a ref from snapshot (e12) or a CSS selector matching one element.",
+};
+const NO_DIFF: Param = {
+  name: "diff",
+  type: "boolean",
+  description: "Report what changed on the page since the last snapshot (default on; --no-diff turns it off).",
+};
+const SETTLE: Param = { name: "settle", type: "number", description: "Most milliseconds to wait for the page to become quiet after the action." };
+
+const str = (args: Args, name: string) => args[name] as string | undefined;
+const num = (args: Args, name: string) => args[name] as number | undefined;
+
+/** Runs an action and appends the visible page changes since the last snapshot, when the document is the same. */
+async function reportAction(page: Page, args: Args, run: () => Promise<ActionReport>): Promise<Output> {
+  const report = await run();
+  let changes: string[] | undefined;
+  if (args.diff !== false && page.lastSnapshot && !report.effects.navigation?.kind.startsWith("new") && !page.dialog && !page.closed) {
+    const after = await observe.snapshot(page, { diff: true }).catch(() => undefined);
+    changes = after?.changes?.slice(0, 60);
+    if (after?.changes && after.changes.length > 60) changes?.push(`… ${after.changes.length - 60} more changed lines (take a snapshot)`);
+  }
+  return { text: formatReport(report, changes), data: changes ? { ...report, changes } : report };
+}
+
+function actOptions(args: Args): { settleMs?: number } {
+  const settle = num(args, "settle");
+  return settle === undefined ? {} : { settleMs: settle };
+}
+
+function action(name: string, summary: string, params: Param[], run: (page: Page, args: Args) => Promise<ActionReport>): Command {
+  return {
+    name,
+    summary,
+    params: [...params, PAGE, NO_DIFF, SETTLE],
+    run: async (session, args) => {
+      const page = await session.page(str(args, "page"));
+      return reportAction(page, args, () => run(page, args));
+    },
+  };
+}
+
+/** Every command, in help order. */
+export const COMMANDS: Command[] = [
+  {
+    name: "open",
+    summary: "Open a URL in the current page, or in a new page with --new (also when no page is open yet).",
+    params: [
+      { name: "url", type: "string", positional: true, required: true, description: "URL; https:// is added when no scheme is given." },
+      { name: "new", type: "boolean", description: "Open in a new page." },
+      PAGE,
+      SETTLE,
+    ],
+    run: async (session, args) => {
+      const browser = await session.browser();
+      const page = args.new || browser.list().length === 0 ? await browser.newPage() : browser.page(str(args, "page"));
+      const report = await actions.navigate(page, str(args, "url") as string, actOptions(args));
+      return { text: `${formatReport(report)}\nnext: snapshot to see the page`, data: report };
+    },
+  },
+  action("back", "Go back in history.", [], (page, args) => actions.history(page, "back", actOptions(args))),
+  action("forward", "Go forward in history.", [], (page, args) => actions.history(page, "forward", actOptions(args))),
+  action("reload", "Reload the page.", [], (page, args) => actions.history(page, "reload", actOptions(args))),
+  {
+    name: "snapshot",
+    summary: "Accessibility snapshot of the page. Interactive elements carry refs (e12) for other commands.",
+    params: [
+      { name: "diff", type: "boolean", description: "Only the lines that changed since the previous snapshot." },
+      { name: "max", type: "number", description: "Line budget (default 500)." },
+      PAGE,
+    ],
+    run: async (session, args) => {
+      const page = await session.page(str(args, "page"));
+      const max = num(args, "max");
+      const result = await observe.snapshot(page, { diff: args.diff === true, ...(max === undefined ? {} : { maxLines: max }) });
+      return { text: observe.formatSnapshot(result), data: result };
+    },
+  },
+  action(
+    "click",
+    "Click an element with real mouse input. Fails without clicking when something covers it.",
+    [
+      TARGET,
+      EPOCH,
+      { name: "double", type: "boolean", description: "Double click." },
+      { name: "right", type: "boolean", description: "Right click." },
+      { name: "modifiers", type: "string", description: 'Keys held during the click, such as "Control" or "Shift+Alt".' },
+    ],
+    (page, args) => {
+      const modifiers = str(args, "modifiers");
+      const epoch = str(args, "epoch");
+      return actions.click(
+        page,
+        {
+          target: str(args, "target") as string,
+          ...(epoch ? { epoch } : {}),
+          button: args.right ? "right" : "left",
+          clickCount: args.double ? 2 : 1,
+          ...(modifiers ? { modifiers } : {}),
+        },
+        actOptions(args),
+      );
+    },
+  ),
+  action(
+    "fill",
+    "Replace the text of an input, textarea or contenteditable, and read the value back.",
+    [
+      TARGET,
+      { name: "text", type: "string", positional: true, required: true, rest: true, description: "The new text. Empty string clears the field." },
+      EPOCH,
+    ],
+    (page, args) => actions.fill(page, { target: str(args, "target") as string, text: str(args, "text") ?? "", ...epochOf(args) }, actOptions(args)),
+  ),
+  action(
+    "type",
+    "Type text at the focused element (or a --target), without clearing it.",
+    [
+      { name: "text", type: "string", positional: true, required: true, rest: true, description: "Text to type." },
+      { ...TARGET, positional: false, required: false },
+      EPOCH,
+    ],
+    (page, args) => actions.type(page, { text: str(args, "text") as string, ...targetOf(args) }, actOptions(args)),
+  ),
+  action(
+    "press",
+    'Press keys: "Enter", "Control+a Backspace", "Shift+Tab". Focuses a --target first when given.',
+    [
+      { name: "keys", type: "string", positional: true, required: true, rest: true, description: "Key chords separated by spaces." },
+      { ...TARGET, positional: false, required: false },
+      EPOCH,
+    ],
+    (page, args) => actions.press(page, { keys: str(args, "keys") as string, ...targetOf(args) }, actOptions(args)),
+  ),
+  action(
+    "select",
+    "Choose an option of a native <select> by value or visible label.",
+    [TARGET, { name: "value", type: "string", positional: true, required: true, rest: true, description: "Option value or label." }, EPOCH],
+    (page, args) =>
+      actions.select(page, { target: str(args, "target") as string, value: str(args, "value") as string, ...epochOf(args) }, actOptions(args)),
+  ),
+  action("check", "Check a checkbox, radio or switch. Does nothing when it is already checked.", [TARGET, EPOCH], (page, args) =>
+    actions.check(page, { target: str(args, "target") as string, checked: true, ...epochOf(args) }, actOptions(args)),
+  ),
+  action("uncheck", "Uncheck a checkbox or switch. Does nothing when it is already unchecked.", [TARGET, EPOCH], (page, args) =>
+    actions.check(page, { target: str(args, "target") as string, checked: false, ...epochOf(args) }, actOptions(args)),
+  ),
+  action("hover", "Move the mouse over an element.", [TARGET, EPOCH], (page, args) =>
+    actions.hover(page, { target: str(args, "target") as string, ...epochOf(args) }, actOptions(args)),
+  ),
+  action(
+    "upload",
+    "Set the files of an <input type=file>.",
+    [TARGET, { name: "files", type: "strings", positional: true, required: true, description: "File paths." }, EPOCH],
+    (page, args) =>
+      actions.upload(page, { target: str(args, "target") as string, files: args.files as string[], ...epochOf(args) }, actOptions(args)),
+  ),
+  action(
+    "scroll",
+    "Scroll the page, or the area under a --target, with the mouse wheel.",
+    [
+      {
+        name: "direction",
+        type: "string",
+        positional: true,
+        required: true,
+        enum: ["up", "down", "left", "right"],
+        description: "up, down, left or right.",
+      },
+      { name: "amount", type: "number", description: "Pixels (default 600)." },
+      { ...TARGET, positional: false, required: false },
+      EPOCH,
+    ],
+    (page, args) => {
+      const amount = num(args, "amount");
+      return actions.scroll(
+        page,
+        { direction: str(args, "direction") as "up", ...(amount === undefined ? {} : { amount }), ...targetOf(args) },
+        actOptions(args),
+      );
+    },
+  ),
+  action(
+    "dialog",
+    "Accept or dismiss the open alert, confirm or prompt.",
+    [
+      { name: "choice", type: "string", positional: true, required: true, enum: ["accept", "dismiss"], description: "accept or dismiss." },
+      { name: "text", type: "string", description: "Answer for a prompt." },
+    ],
+    (page, args) => {
+      const text = str(args, "text");
+      return actions.dialog(page, { accept: args.choice === "accept", ...(text === undefined ? {} : { text }) }, actOptions(args));
+    },
+  ),
+  action(
+    "eval",
+    "Run JavaScript in the page; the value of the last expression is returned.",
+    [{ name: "script", type: "string", positional: true, required: true, rest: true, description: "JavaScript." }],
+    (page, args) => actions.evaluate(page, { script: str(args, "script") as string }, actOptions(args)),
+  ),
+  {
+    name: "text",
+    summary: "Visible text of the page or of one element.",
+    params: [
+      { ...TARGET, positional: false, required: false },
+      EPOCH,
+      { name: "max", type: "number", description: "Character budget (default 20000)." },
+      PAGE,
+    ],
+    run: async (session, args) => {
+      const page = await session.page(str(args, "page"));
+      const max = num(args, "max");
+      const text = await observe.text(page, { ...targetOf(args), ...(max === undefined ? {} : { maxChars: max }) });
+      return { text, data: { text } };
+    },
+  },
+  {
+    name: "screenshot",
+    summary: "Screenshot of the viewport, the full page or one element. Saved to --out, else returned as an image.",
+    params: [
+      { ...TARGET, positional: false, required: false },
+      EPOCH,
+      { name: "full", type: "boolean", description: "The whole page, not only the viewport." },
+      { name: "out", type: "string", description: "File to write (.png or .jpg)." },
+      PAGE,
+    ],
+    run: async (session, args) => {
+      const page = await session.page(str(args, "page"));
+      const out = str(args, "out");
+      const format = out && /\.jpe?g$/i.test(out) ? "jpeg" : "png";
+      const shot = await observe.screenshot(page, { ...targetOf(args), fullPage: args.full === true, format });
+      if (out) {
+        const path = resolvePath(out);
+        await writeFile(path, Buffer.from(shot.data, "base64"));
+        return { text: `saved ${path}`, data: { path, mime: shot.mime } };
+      }
+      return {
+        text: `screenshot of ${page.id} (${shot.mime})`,
+        data: { mime: shot.mime, bytes: Math.round((shot.data.length * 3) / 4) },
+        image: shot,
+      };
+    },
+  },
+  {
+    name: "wait",
+    summary: "Wait until text appears (--text) or disappears (--gone), a selector is visible, the URL matches, or the page is idle.",
+    params: [
+      { name: "text", type: "string", description: "Text that must appear." },
+      { name: "gone", type: "string", description: "Text that must disappear." },
+      { name: "selector", type: "string", description: "CSS selector that must match a visible element." },
+      { name: "url", type: "string", description: "Substring the URL must contain." },
+      { name: "idle", type: "boolean", description: "Wait for the network to be quiet." },
+      { name: "timeout", type: "number", description: "Milliseconds (default 10000)." },
+      PAGE,
+    ],
+    run: async (session, args) => {
+      const page = await session.page(str(args, "page"));
+      const timeout = num(args, "timeout");
+      const state = await observe.wait(page, {
+        ...(str(args, "text") === undefined ? {} : { text: str(args, "text") }),
+        ...(str(args, "gone") === undefined ? {} : { textGone: str(args, "gone") }),
+        ...(str(args, "selector") === undefined ? {} : { selector: str(args, "selector") }),
+        ...(str(args, "url") === undefined ? {} : { url: str(args, "url") }),
+        ...(args.idle ? { idle: true } : {}),
+        ...(timeout === undefined ? {} : { timeoutMs: timeout }),
+      });
+      return { text: `ok · ${formatPage(state)}`, data: state };
+    },
+  },
+  {
+    name: "network",
+    summary: "Recent requests of the page. --writes lists only requests that can change server state.",
+    params: [
+      { name: "writes", type: "boolean", description: "Only non-GET/HEAD/OPTIONS requests." },
+      { name: "filter", type: "string", description: "Substring of the URL." },
+      { name: "limit", type: "number", description: "Most entries (default 50)." },
+      PAGE,
+    ],
+    run: async (session, args) => {
+      const page = await session.page(str(args, "page"));
+      const limit = num(args, "limit");
+      const filter = str(args, "filter");
+      const items = observe.network(page, { writes: args.writes === true, ...(filter ? { filter } : {}), ...(limit === undefined ? {} : { limit }) });
+      const text = items.length
+        ? items
+            .map((item) => `${item.id} ${item.method} ${item.url} -> ${item.state === "finished" ? (item.status ?? "?") : item.state} (${item.type})`)
+            .join("\n")
+        : "no requests";
+      return { text, data: items };
+    },
+  },
+  {
+    name: "body",
+    summary: "Response body of a finished request, by the id that network and write effects show.",
+    params: [
+      { name: "id", type: "string", positional: true, required: true, description: "Request id." },
+      { name: "max", type: "number", description: "Character budget (default 50000)." },
+      PAGE,
+    ],
+    run: async (session, args) => {
+      const page = await session.page(str(args, "page"));
+      const max = num(args, "max");
+      const body = await observe.responseBody(page, { id: str(args, "id") as string, ...(max === undefined ? {} : { maxChars: max }) });
+      return { text: body.truncated ? `${body.body}\n… truncated` : body.body, data: body };
+    },
+  },
+  {
+    name: "tabs",
+    summary: "List the pages this session opened; * marks the current one.",
+    params: [],
+    run: async (session) => {
+      const browser = await session.browser();
+      const states = await Promise.all(browser.list().map((page) => page.state()));
+      const text = states.length
+        ? states.map((state) => `${state.pageId === browser.current ? "*" : " "} ${formatPage(state)}`).join("\n")
+        : "no pages";
+      return { text, data: { current: browser.current ?? null, pages: states } };
+    },
+  },
+  {
+    name: "tab",
+    summary: "Make a page current.",
+    params: [{ name: "id", type: "string", positional: true, required: true, description: "Page id." }],
+    run: async (session, args) => {
+      const page = (await session.browser()).select(str(args, "id") as string);
+      const state = await page.state();
+      return { text: `current: ${formatPage(state)}`, data: state };
+    },
+  },
+  {
+    name: "close",
+    summary: "Close a page (default: the current one).",
+    params: [{ name: "id", type: "string", positional: true, description: "Page id." }],
+    run: async (session, args) => {
+      const browser = await session.browser();
+      const id = str(args, "id") ?? browser.current;
+      await browser.closePage(id);
+      return {
+        text: `closed ${id}${browser.current ? `; current: ${browser.current}` : "; no pages open"}`,
+        data: { closed: id, current: browser.current ?? null },
+      };
+    },
+  },
+  {
+    name: "status",
+    summary: "Session, browser connection and pages.",
+    params: [],
+    run: async (session) => {
+      const lines = [`session: ${session.name}`, `browser: ${session.describe ?? `not connected yet (${session.target.kind})`}`];
+      if (session.connected) {
+        const browser = await session.browser();
+        lines.push(`pages: ${browser.list().length}${browser.current ? `, current ${browser.current}` : ""}`);
+      }
+      return {
+        text: lines.join("\n"),
+        data: { session: session.name, target: session.target.kind, connected: session.connected, describe: session.describe ?? null },
+      };
+    },
+  },
+];
+
+function epochOf(args: Args): { epoch?: string } {
+  const epoch = str(args, "epoch");
+  return epoch ? { epoch } : {};
+}
+
+function targetOf(args: Args): { target?: string; epoch?: string } {
+  const target = str(args, "target");
+  return target ? { target, ...epochOf(args) } : {};
+}
+
+/** A command by name. Throws INVALID_INPUT for an unknown one. */
+export function findCommand(name: string): Command {
+  const command = COMMANDS.find((candidate) => candidate.name === name);
+  if (!command) throw new WebhandError("INVALID_INPUT", `Unknown command "${name}". Run \`webhand help\`.`);
+  return command;
+}

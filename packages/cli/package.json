@@ -1,0 +1,31 @@
+{
+  "name": "@webhand/cli",
+  "version": "0.1.0",
+  "description": "The webhand command: CLI, background daemon and MCP server over one command registry.",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "test": "node --test --test-timeout=60000 test/*.test.mjs"
+  },
+  "dependencies": {
+    "@webhand/protocol": "0.1.0",
+    "@webhand/driver": "0.1.0"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "bin": {
+    "webhand": "dist/main.js"
+  }
+}

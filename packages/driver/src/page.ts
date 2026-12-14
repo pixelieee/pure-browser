@@ -1,0 +1,485 @@
+// Page: one tab, reached through one root session plus a child session per out-of-process iframe. It tracks what the
+// rest of the driver needs to act safely: the document epoch (refs are bound to it), main-frame loading, open
+// dialogs, the network log, and where each frame sits in the top-level viewport.
+import type { PageState } from "@webhand/protocol";
+import { WebhandError } from "./errors.js";
+import { NetworkLog } from "./network.js";
+import { RefTable } from "./refs.js";
+import { type CdpEvent, type Transport, TransportError } from "./transport/transport.js";
+
+/** A child session for an out-of-process iframe. */
+interface ChildFrame {
+  sessionId: string;
+  /** The session that hosts the iframe element. */
+  parentSessionId: string;
+  frameId: string;
+}
+
+/** A resolved element: the session it lives in and its backend node. */
+export interface ElementHandle {
+  sessionId: string;
+  backendNodeId: number;
+}
+
+/** Result of Runtime.evaluate / callFunctionOn, as much as the driver reads. */
+interface EvalResult {
+  result: { type: string; value?: unknown; objectId?: string; subtype?: string; description?: string };
+  exceptionDetails?: { text: string; exception?: { description?: string; value?: unknown } };
+}
+
+/** A pending JavaScript dialog. */
+export interface DialogState {
+  type: "alert" | "confirm" | "prompt" | "beforeunload";
+  message: string;
+}
+
+/** A page opened by this page, recorded for action effects. */
+export interface OpenedRecord {
+  seq: number;
+  page: Page;
+}
+
+const BRACKET_CODE = /^\[([A-Z_]+)\]\s*/;
+
+/** One tab owned by a session. Create with Page.attach. */
+export class Page {
+  readonly network = new NetworkLog();
+  readonly refs = new RefTable();
+  /** Snapshot lines from the last snapshot, for diffs. */
+  lastSnapshot: string[] | undefined;
+  url = "about:blank";
+  private epochCounter = 0;
+  private mainFrameId = "";
+  private loaderId = "";
+  private loading = false;
+  private dialogState: DialogState | undefined;
+  private closedReason: string | undefined;
+  private readonly children = new Map<string, ChildFrame>();
+  private readonly openedLog: OpenedRecord[] = [];
+  private openedSeq = 0;
+  private readonly waiters = new Set<() => void>();
+  private readonly unsubscribe: () => void;
+
+  private constructor(
+    readonly id: string,
+    readonly targetId: string,
+    readonly sessionId: string,
+    private readonly transport: Transport,
+  ) {
+    this.unsubscribe = transport.onEvent((event) => this.onEvent(event));
+  }
+
+  /** Attaches to a page target and enables the domains the driver relies on. */
+  static async attach(id: string, transport: Transport, target: { targetId: string; sessionId: string }): Promise<Page> {
+    const page = new Page(id, target.targetId, target.sessionId, transport);
+    await page.enable(target.sessionId);
+    const { frameTree } = await transport.send<{ frameTree: { frame: { id: string; url: string; loaderId: string } } }>(
+      target.sessionId,
+      "Page.getFrameTree",
+    );
+    page.mainFrameId = frameTree.frame.id;
+    page.loaderId = frameTree.frame.loaderId;
+    page.url = frameTree.frame.url;
+    page.epochCounter = 1;
+    page.refs.setEpoch(page.epoch);
+    return page;
+  }
+
+  /** The current document epoch. Changes on every new main-frame document, not on same-document navigations. */
+  get epoch(): string {
+    return `${this.id}.${this.epochCounter}`;
+  }
+
+  /** The open JavaScript dialog, if any. */
+  get dialog(): DialogState | undefined {
+    return this.dialogState;
+  }
+
+  /** True while the main frame is loading a document. */
+  get isLoading(): boolean {
+    return this.loading;
+  }
+
+  /** Why the page closed, or undefined while it is open. */
+  get closed(): string | undefined {
+    return this.closedReason;
+  }
+
+  /** Sessions of this page: the root first, then every out-of-process iframe. */
+  get sessions(): string[] {
+    return [this.sessionId, ...this.children.keys()];
+  }
+
+  /** Out-of-process frames whose iframe element lives in the given session. */
+  childFrames(parentSessionId: string): { sessionId: string; frameId: string }[] {
+    return [...this.children.values()]
+      .filter((child) => child.parentSessionId === parentSessionId)
+      .map(({ sessionId, frameId }) => ({ sessionId, frameId }));
+  }
+
+  /** Marks the page closed and stops listening. Called by the session when the tab goes away. */
+  markClosed(reason: string): void {
+    if (this.closedReason) return;
+    this.closedReason = reason;
+    this.unsubscribe();
+    for (const session of this.children.keys()) this.network.dropSession(session);
+    this.network.dropSession(this.sessionId);
+    this.notify();
+  }
+
+  /** Records a page this page opened, for the effects of the running action. */
+  recordOpened(page: Page): void {
+    this.openedLog.push({ seq: ++this.openedSeq, page });
+    this.notify();
+  }
+
+  /** Mark for opened pages; see openedSince. */
+  openedMark(): number {
+    return this.openedSeq;
+  }
+
+  /** Pages opened after a mark. */
+  openedSince(mark: number): Page[] {
+    return this.openedLog.filter((record) => record.seq > mark).map((record) => record.page);
+  }
+
+  /** The caller-facing state. Reads the title from the page. */
+  async state(): Promise<PageState> {
+    let title = "";
+    if (!this.closedReason && !this.dialogState) {
+      const read = await this.send<EvalResult>(this.sessionId, "Runtime.evaluate", { expression: "document.title", returnByValue: true }).catch(
+        () => undefined,
+      );
+      title = String(read?.result.value ?? "");
+    }
+    return { pageId: this.id, url: this.url, title, epoch: this.epoch };
+  }
+
+  /** Sends a command on one of this page's sessions; a closed page throws PAGE_CLOSED. */
+  async send<T = unknown>(sessionId: string, method: string, params: Record<string, unknown> = {}): Promise<T> {
+    if (this.closedReason)
+      throw new WebhandError("PAGE_CLOSED", `The page closed: ${this.closedReason}.`, { outcome: "not_applied", retrySafety: "safe" });
+    return this.transport.send<T>(sessionId, method, params);
+  }
+
+  /**
+   * Waits for a command that may open a JavaScript dialog. Chrome answers input and script commands only after the
+   * page's handlers return, and a handler that calls alert/confirm/prompt does not return until the dialog closes.
+   * So this resolves with undefined as soon as a dialog opens (or the page closes); the command itself completes
+   * once the dialog is handled.
+   */
+  async untilDialog<T>(command: Promise<T>): Promise<T | undefined> {
+    let stop: () => void = () => undefined;
+    const interrupted = new Promise<undefined>((resolve) => {
+      const check = () => {
+        if (this.dialogState || this.closedReason) resolve(undefined);
+      };
+      this.waiters.add(check);
+      stop = () => this.waiters.delete(check);
+      check();
+    });
+    try {
+      return await Promise.race([command, interrupted]);
+    } finally {
+      stop();
+      command.catch(() => undefined);
+    }
+  }
+
+  /** Sends an Input.* command on the root session; see untilDialog. */
+  async sendInput(method: string, params: Record<string, unknown>): Promise<void> {
+    await this.untilDialog(this.send(this.sessionId, method, params));
+  }
+
+  /** Evaluates an expression in the main frame and returns its JSON value. Page exceptions throw PAGE_SCRIPT_ERROR. */
+  async evaluate(expression: string, options: { awaitPromise?: boolean; userGesture?: boolean } = {}): Promise<unknown> {
+    const read = await this.send<EvalResult>(this.sessionId, "Runtime.evaluate", {
+      expression,
+      returnByValue: true,
+      awaitPromise: options.awaitPromise ?? true,
+      userGesture: options.userGesture ?? true,
+      replMode: true,
+    });
+    if (read.exceptionDetails) throw new WebhandError("PAGE_SCRIPT_ERROR", describeException(read.exceptionDetails));
+    return read.result.value;
+  }
+
+  /** Calls a page function with `this` bound to an element. Bracketed [CODE] errors become WebhandErrors. */
+  async callOn<T = unknown>(element: ElementHandle, functionDeclaration: string, args: unknown[] = []): Promise<T> {
+    const objectId = await this.objectId(element);
+    const read = await this.send<EvalResult>(element.sessionId, "Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration,
+      arguments: args.map((value) => ({ value })),
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    if (read.exceptionDetails) {
+      const message = describeException(read.exceptionDetails);
+      const code = BRACKET_CODE.exec(message)?.[1];
+      if (code && isDriverCode(code)) throw new WebhandError(code, message.replace(BRACKET_CODE, ""));
+      throw new WebhandError("PAGE_SCRIPT_ERROR", message);
+    }
+    return read.result.value as T;
+  }
+
+  /**
+   * Resolves a caller target: a ref from a snapshot ("e12", optionally checked against `epoch`), or a CSS selector
+   * that must match exactly one element in the main frame.
+   */
+  async resolve(target: string, epoch?: string): Promise<ElementHandle> {
+    if (RefTable.isRef(target)) {
+      const resolved = this.refs.resolve(target, epoch);
+      await this.objectId(resolved);
+      return resolved;
+    }
+    const read = await this.send<EvalResult>(this.sessionId, "Runtime.evaluate", {
+      expression: `(() => { const m = document.querySelectorAll(${JSON.stringify(target)}); return m.length === 1 ? m[0] : m.length; })()`,
+      returnByValue: false,
+    });
+    if (read.exceptionDetails) throw new WebhandError("INVALID_INPUT", `"${target}" is neither a ref (e12) nor a valid CSS selector.`);
+    if (read.result.type === "number") {
+      const count = Number(read.result.value);
+      if (count === 0) throw new WebhandError("REF_NOT_FOUND", `No element matches ${JSON.stringify(target)}.`);
+      throw new WebhandError(
+        "AMBIGUOUS_TARGET",
+        `${count} elements match ${JSON.stringify(target)}. Use a ref from a snapshot, or a narrower selector.`,
+      );
+    }
+    const objectId = read.result.objectId;
+    if (!objectId) throw new WebhandError("REF_NOT_FOUND", `No element matches ${JSON.stringify(target)}.`);
+    const { node } = await this.send<{ node: { backendNodeId: number } }>(this.sessionId, "DOM.describeNode", { objectId });
+    await this.send(this.sessionId, "Runtime.releaseObject", { objectId }).catch(() => undefined);
+    return { sessionId: this.sessionId, backendNodeId: node.backendNodeId };
+  }
+
+  /** A Runtime object id for an element. A node that is gone throws STALE_REF. */
+  async objectId(element: ElementHandle): Promise<string> {
+    try {
+      const { object } = await this.send<{ object: { objectId: string } }>(element.sessionId, "DOM.resolveNode", {
+        backendNodeId: element.backendNodeId,
+      });
+      return object.objectId;
+    } catch (error) {
+      if (error instanceof TransportError && error.reason === "protocol") {
+        throw new WebhandError("STALE_REF", "The element is no longer in the document. Take a new snapshot.");
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Scrolls an element into view, including the iframes that contain it, so a click point can be computed.
+   * Out-of-process frames are scrolled into view in their parent first.
+   */
+  async scrollIntoView(element: ElementHandle): Promise<void> {
+    const child = this.children.get(element.sessionId);
+    if (child) {
+      const owner = await this.frameOwner(child);
+      await this.scrollIntoView(owner);
+    }
+    await this.send(element.sessionId, "DOM.scrollIntoViewIfNeeded", { backendNodeId: element.backendNodeId }).catch((error: unknown) => {
+      if (error instanceof TransportError && error.reason === "protocol")
+        throw new WebhandError("TARGET_NOT_INTERACTABLE", `The element cannot be scrolled into view: ${error.message}`);
+      throw error;
+    });
+  }
+
+  /** The offset of a session's frame origin in the top-level viewport: zero for the root, summed owners otherwise. */
+  async frameOrigin(sessionId: string): Promise<{ x: number; y: number }> {
+    const child = this.children.get(sessionId);
+    if (!child) return { x: 0, y: 0 };
+    const owner = await this.frameOwner(child);
+    const parentOrigin = await this.frameOrigin(child.parentSessionId);
+    const box = await this.callOn<{ x: number; y: number }>(owner, CONTENT_ORIGIN);
+    return { x: parentOrigin.x + box.x, y: parentOrigin.y + box.y };
+  }
+
+  /** Navigates the main frame. Resolves when the navigation commits; NAVIGATION_FAILED when it cannot. */
+  async navigate(url: string): Promise<void> {
+    const result = await this.send<{ errorText?: string; loaderId?: string }>(this.sessionId, "Page.navigate", { url });
+    if (result.errorText) throw new WebhandError("NAVIGATION_FAILED", `Navigation to ${url} failed: ${result.errorText}.`);
+    if (result.loaderId) this.loading = true;
+  }
+
+  /** Accepts or dismisses the open dialog. */
+  async handleDialog(accept: boolean, promptText?: string): Promise<void> {
+    if (!this.dialogState) throw new WebhandError("INVALID_INPUT", "No dialog is open.");
+    await this.send(this.sessionId, "Page.handleJavaScriptDialog", { accept, ...(promptText === undefined ? {} : { promptText }) });
+  }
+
+  /**
+   * Waits until the page is quiet: main frame not loading and no busy request for `quietMs`, or until `budgetMs`
+   * passes. Resolves true when quiet was reached. Event-driven; the only timers are the quiet window and the budget.
+   */
+  settle(budgetMs: number, quietMs = 400): Promise<boolean> {
+    return new Promise((resolve) => {
+      let quietTimer: NodeJS.Timeout | undefined;
+      const finish = (value: boolean) => {
+        clearTimeout(quietTimer);
+        clearTimeout(budget);
+        unsubscribeNetwork();
+        this.waiters.delete(check);
+        resolve(value);
+      };
+      const check = () => {
+        if (this.closedReason || this.dialogState) return finish(true);
+        const busy = this.loading || this.network.busy().length > 0;
+        clearTimeout(quietTimer);
+        quietTimer = busy ? undefined : setTimeout(() => finish(true), quietMs);
+      };
+      const budget = setTimeout(() => finish(false), budgetMs);
+      const unsubscribeNetwork = this.network.onChange(check);
+      this.waiters.add(check);
+      check();
+    });
+  }
+
+  /** Resolves when `predicate` holds, re-checked on every page event; false at the timeout. */
+  waitUntil(predicate: () => boolean, timeoutMs: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      if (predicate()) return resolve(true);
+      const check = () => {
+        if (!predicate()) return;
+        clearTimeout(timer);
+        this.waiters.delete(check);
+        resolve(true);
+      };
+      const timer = setTimeout(() => {
+        this.waiters.delete(check);
+        resolve(false);
+      }, timeoutMs);
+      this.waiters.add(check);
+    });
+  }
+
+  /** Stops listening. The tab itself is closed by the session. */
+  dispose(): void {
+    this.unsubscribe();
+  }
+
+  private async enable(sessionId: string): Promise<void> {
+    await Promise.all([
+      this.transport.send(sessionId, "Page.enable"),
+      this.transport.send(sessionId, "Network.enable", { maxPostDataSize: 4096 }),
+      this.transport.send(sessionId, "DOM.enable"),
+      this.transport.send(sessionId, "Accessibility.enable").catch(() => undefined),
+    ]);
+    await this.transport.send(sessionId, "Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+  }
+
+  private async frameOwner(child: ChildFrame): Promise<ElementHandle> {
+    const { backendNodeId } = await this.send<{ backendNodeId: number }>(child.parentSessionId, "DOM.getFrameOwner", { frameId: child.frameId });
+    return { sessionId: child.parentSessionId, backendNodeId };
+  }
+
+  private ownsSession(sessionId: string): boolean {
+    return sessionId === this.sessionId || this.children.has(sessionId);
+  }
+
+  private onEvent(event: CdpEvent): void {
+    if (!this.ownsSession(event.sessionId)) {
+      if (event.method === "Target.detachedFromTarget" && event.sessionId === "") this.onChildDetached(String(event.params.sessionId ?? ""));
+      return;
+    }
+    this.network.observe(event);
+    const params = event.params;
+    const root = event.sessionId === this.sessionId;
+    switch (event.method) {
+      case "Target.attachedToTarget":
+        void this.onChildAttached(event.sessionId, params);
+        break;
+      case "Target.detachedFromTarget":
+        this.onChildDetached(String(params.sessionId ?? ""));
+        break;
+      case "Page.frameNavigated": {
+        const frame = params.frame as { id: string; parentId?: string; url: string; loaderId: string };
+        if (root && !frame.parentId) {
+          this.mainFrameId = frame.id;
+          this.url = frame.url;
+          if (frame.loaderId !== this.loaderId) {
+            this.loaderId = frame.loaderId;
+            this.epochCounter++;
+            this.refs.setEpoch(this.epoch);
+            this.lastSnapshot = undefined;
+          }
+        }
+        break;
+      }
+      case "Page.navigatedWithinDocument":
+        if (root && params.frameId === this.mainFrameId) this.url = String(params.url);
+        break;
+      case "Page.frameStartedLoading":
+        if (root && params.frameId === this.mainFrameId) this.loading = true;
+        break;
+      case "Page.frameStoppedLoading":
+        if (root && params.frameId === this.mainFrameId) this.loading = false;
+        break;
+      case "Page.javascriptDialogOpening":
+        if (root) this.dialogState = { type: params.type as DialogState["type"], message: String(params.message ?? "") };
+        break;
+      case "Page.javascriptDialogClosed":
+        if (root) this.dialogState = undefined;
+        break;
+      default:
+        break;
+    }
+    this.notify();
+  }
+
+  private async onChildAttached(parentSessionId: string, params: Record<string, unknown>): Promise<void> {
+    const sessionId = String(params.sessionId);
+    const info = params.targetInfo as { targetId: string; type: string };
+    try {
+      if (info.type === "iframe") {
+        this.children.set(sessionId, { sessionId, parentSessionId, frameId: info.targetId });
+        await this.enable(sessionId);
+      }
+      await this.transport.send(sessionId, "Runtime.runIfWaitingForDebugger");
+    } catch {
+      // The frame went away while it was being set up; its detach event cleans up.
+    }
+  }
+
+  private onChildDetached(sessionId: string): void {
+    if (!this.children.delete(sessionId)) return;
+    this.network.dropSession(sessionId);
+  }
+
+  private notify(): void {
+    for (const waiter of [...this.waiters]) waiter();
+  }
+}
+
+/** The top-left of an iframe element's content box, in the coordinates of the document that holds it. */
+const CONTENT_ORIGIN = `function () {
+  const rect = this.getBoundingClientRect(), style = this.ownerDocument.defaultView.getComputedStyle(this);
+  let x = rect.left + this.clientLeft + parseFloat(style.paddingLeft), y = rect.top + this.clientTop + parseFloat(style.paddingTop);
+  let w = this.ownerDocument.defaultView;
+  while (w !== w.top) {
+    let fe = null; try { fe = w.frameElement; } catch {}
+    if (!fe) break;
+    const r = fe.getBoundingClientRect(), s = w.parent.getComputedStyle(fe);
+    x += r.left + fe.clientLeft + parseFloat(s.paddingLeft); y += r.top + fe.clientTop + parseFloat(s.paddingTop);
+    w = w.parent;
+  }
+  return { x, y };
+}`;
+
+const DRIVER_CODES = new Set(["TARGET_NOT_INTERACTABLE", "TARGET_BLOCKED", "TARGET_NOT_EDITABLE", "OPTION_NOT_FOUND"]);
+
+function isDriverCode(code: string): code is "TARGET_NOT_INTERACTABLE" | "TARGET_BLOCKED" | "TARGET_NOT_EDITABLE" | "OPTION_NOT_FOUND" {
+  return DRIVER_CODES.has(code);
+}
+
+function describeException(details: NonNullable<EvalResult["exceptionDetails"]>): string {
+  const described = details.exception?.description ?? (details.exception?.value === undefined ? undefined : String(details.exception.value));
+  const text = described ?? details.text;
+  // "Error: [CODE] message\n    at ..." -> "[CODE] message"
+  return (
+    text
+      .replace(/^Uncaught\s+/, "")
+      .replace(/^\w*Error:\s*/, "")
+      .split("\n")[0] ?? text
+  );
+}

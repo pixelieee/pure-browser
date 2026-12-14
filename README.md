@@ -1,0 +1,100 @@
+# webhand
+
+**A hand in the browser for local agents, that tells the agent what each action actually did.**
+
+Coding agents (Claude Code, Codex, pi, pure, anything with a shell or MCP) can already read the web. Acting on it
+is where they fail, and they fail silently: the click landed on a cookie banner, the order was submitted twice
+because the first one looked slow, the confirm dialog swallowed the delete, the form showed "Display name is
+required" and the agent never looked. webhand is built around one idea: **every action returns its outcome and
+its observed effects**, so the agent does not have to guess.
+
+```
+$ webhand click e12
+error TARGET_BLOCKED: Another element covers the target: {"tag":"button","id":"accept","name":"Accept cookies"}
+outcome: not_applied · safe to retry · next: look at the page before deciding
+
+$ webhand click e13        # Accept cookies
+$ webhand click e12        # Place order
+ok · p1 "Shop" http://127.0.0.1:64609/shop (epoch p1.2) · settled in 1930 ms
+write: POST http://127.0.0.1:64609/api/orders?delay=1500 -> 201 [71444.3]
+page changes:
++ text "Order #1 placed"
+```
+
+## What makes it different
+
+- **Honest outcomes.** Every action is `applied`, `not_applied` (nothing reached the page: safe to retry) or
+  `unknown` (input went out, then something broke: look before retrying). Failures before input are never
+  reported as maybe; failures after it are never rounded to "probably fine".
+- **Observed effects in the same response.** Navigation (new document or same document), every state-changing
+  request the page sent with its final status (`POST /api/orders -> 201`), pages it opened, dialogs it raised,
+  and the visible change on the page as a snapshot diff. One round trip instead of act-then-look.
+- **Refs that cannot hit the wrong element.** Snapshot refs (`e12`) are bound to a document epoch. After a
+  navigation an old ref fails with `STALE_REF` instead of clicking whatever now sits there.
+- **Real input, checked first.** Clicks are real mouse events at a point the page confirms reaches the element
+  (through shadow DOM and iframes, including cross-site out-of-process frames); a covered element is refused and
+  the cover is named. Text goes in through the browser's input pipeline, so framework-controlled inputs update,
+  and is read back (passwords masked).
+- **Your own Chrome, safely, or a separate one.** `--browser extension` drives tabs it opens in your daily
+  Chrome, in a visible tab group, with your logins, and touches nothing else. `--browser launch` (the default)
+  starts a separate headless Chrome for CI and evaluation.
+- **Any agent.** A CLI any agent with a shell can call, and the same commands as MCP tools (`webhand mcp`),
+  sharing one session.
+- **Small.** About 5k lines of TypeScript, one run-time dependency (`ws`).
+
+## Quick start
+
+```sh
+git clone https://github.com/pixelieee/webhand && cd webhand
+npm ci --ignore-scripts && npm run build
+node packages/cli/dist/main.js open https://example.com
+node packages/cli/dist/main.js snapshot
+node packages/cli/dist/main.js click e1
+```
+
+Put `packages/cli/dist/main.js` on your PATH as `webhand` (for example `npm link -w @webhand/cli`).
+
+To drive your own Chrome: load `packages/extension` as an unpacked extension (`chrome://extensions`, Developer
+mode, Load unpacked), then use `--browser extension` (or `WEBHAND_BROWSER=extension`).
+
+For MCP clients:
+
+```json
+{ "mcpServers": { "webhand": { "command": "node", "args": ["/path/to/webhand/packages/cli/dist/main.js", "mcp"] } } }
+```
+
+## Commands
+
+| | |
+|---|---|
+| `open <url> [--new]` | Navigate the current page, or a new one. |
+| `snapshot [--diff]` | Accessibility snapshot with refs; `--diff` shows only what changed. |
+| `click <target>` | Real click; `--double`, `--right`, `--modifiers Shift`. |
+| `fill <target> <text>` | Replace a field's text and read it back. |
+| `type <text>`, `press <keys>` | Type at the focus; press chords like `Enter`, `Control+a Backspace`. |
+| `select`, `check`, `uncheck`, `upload`, `hover`, `scroll` | The rest of the form and page vocabulary. `check` is idempotent. |
+| `dialog accept\|dismiss` | Handle an alert, confirm or prompt. |
+| `wait --text/--gone/--selector/--url/--idle` | Wait for a condition. |
+| `text`, `screenshot`, `eval` | Read text, capture pixels, run JavaScript (its effects are reported too). |
+| `network [--writes]`, `body <id>` | The page's requests; the body of one. |
+| `tabs`, `tab <id>`, `close`, `back`, `forward`, `reload`, `status` | Pages and history. |
+
+A target is a ref from the last snapshot (`e12`) or a CSS selector that matches exactly one element.
+`--session <name>` runs independent sessions side by side; each has its own daemon and browser.
+
+## How it is built
+
+Five packages with a checked dependency rule: `protocol` (types), `driver` (everything that talks to Chrome),
+`cli` (one command registry served as CLI, daemon and MCP), `extension` (a thin relay), `bench` (evaluation with
+real agents). Read [ARCHITECTURE.md](ARCHITECTURE.md) for the outcome contract and the design, and
+[AGENTS.md](AGENTS.md) before changing code.
+
+## Evaluation
+
+`packages/bench` runs real agents (pi, pure) on a fixture site whose server records every write, so tasks are
+scored on what happened. See [packages/bench/README.md](packages/bench/README.md).
+
+## Status
+
+Early. The driver, CLI, daemon, MCP server and extension relay work end to end in Chrome; the evaluation suite is
+growing. Not yet published to npm.

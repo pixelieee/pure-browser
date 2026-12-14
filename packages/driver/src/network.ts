@@ -1,0 +1,173 @@
+// NetworkLog: the requests one page made, built from Network.* events of its root and child sessions. It answers
+// three questions: what did the page send while an action ran (effects), is the page quiet (settling), and what did
+// a response contain (bodies are read on demand from the browser, never stored here).
+import type { RequestEffect } from "@webhand/protocol";
+import type { CdpEvent } from "./transport/transport.js";
+
+/** One request as recorded. */
+export interface NetworkEntry {
+  /** Increasing per log; compare with mark(). */
+  seq: number;
+  /** "<sessionId>:<requestId>", unique across sessions. */
+  key: string;
+  sessionId: string;
+  requestId: string;
+  method: string;
+  url: string;
+  /** DevTools resource type: Document, XHR, Fetch, Script, Image, WebSocket, EventSource, ... */
+  type: string;
+  state: "pending" | "finished" | "failed";
+  status?: number;
+  error?: string;
+  startedAt: number;
+  /** A main-frame or subframe document load. */
+  isDocument: boolean;
+}
+
+/** Methods that cannot change server state by convention. */
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+/** Streams that stay open by design and never make a page busy. */
+const STREAMING_TYPES = new Set(["WebSocket", "EventSource"]);
+const MAX_ENTRIES = 2000;
+
+/** True for a request that can change server state. */
+export function isWrite(entry: Pick<NetworkEntry, "method">): boolean {
+  return !SAFE_METHODS.has(entry.method.toUpperCase());
+}
+
+/** The request log of one page. Feed it every event of the page's sessions through observe(). */
+export class NetworkLog {
+  private seq = 0;
+  private readonly entries = new Map<string, NetworkEntry>();
+  private readonly listeners = new Set<() => void>();
+
+  /**
+   * @param longRequestMs A request pending longer than this (long polling, uploads) no longer keeps the page busy.
+   * @param now Clock, injectable for tests.
+   */
+  constructor(
+    private readonly longRequestMs = 8000,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  /** Applies one DevTools event. Ignores everything outside the Network domain. */
+  observe(event: CdpEvent): void {
+    if (!event.method.startsWith("Network.")) return;
+    const params = event.params;
+    const requestId = String(params.requestId ?? "");
+    const key = `${event.sessionId}:${requestId}`;
+    switch (event.method) {
+      case "Network.requestWillBeSent": {
+        const request = params.request as { method: string; url: string };
+        const existing = this.entries.get(key);
+        if (existing && params.redirectResponse) {
+          existing.url = request.url;
+          existing.method = request.method;
+          break;
+        }
+        if (request.url.startsWith("data:") || request.url.startsWith("blob:")) return;
+        const type = String(params.type ?? "Other");
+        this.entries.set(key, {
+          seq: ++this.seq,
+          key,
+          sessionId: event.sessionId,
+          requestId,
+          method: request.method,
+          url: request.url,
+          type,
+          state: "pending",
+          startedAt: this.now(),
+          isDocument: type === "Document",
+        });
+        this.trim();
+        break;
+      }
+      case "Network.responseReceived": {
+        const entry = this.entries.get(key);
+        if (entry) entry.status = Number((params.response as { status: number }).status);
+        break;
+      }
+      case "Network.loadingFinished": {
+        const entry = this.entries.get(key);
+        if (entry) entry.state = "finished";
+        break;
+      }
+      case "Network.loadingFailed": {
+        const entry = this.entries.get(key);
+        if (entry) {
+          entry.state = "failed";
+          entry.error = String(params.errorText ?? "failed");
+        }
+        break;
+      }
+      default:
+        return;
+    }
+    for (const listener of this.listeners) listener();
+  }
+
+  /** The current position. Entries started after it are returned by since(). */
+  mark(): number {
+    return this.seq;
+  }
+
+  /** Entries started after a mark, oldest first. */
+  since(mark: number): NetworkEntry[] {
+    return [...this.entries.values()].filter((entry) => entry.seq > mark).sort((a, b) => a.seq - b.seq);
+  }
+
+  /** Requests that keep the page busy: pending, not streaming, and younger than the long-request limit. */
+  busy(since = 0): NetworkEntry[] {
+    const now = this.now();
+    return [...this.entries.values()].filter(
+      (entry) => entry.seq > since && entry.state === "pending" && !STREAMING_TYPES.has(entry.type) && now - entry.startedAt < this.longRequestMs,
+    );
+  }
+
+  /** The most recent entries, newest last. `writes` keeps only state-changing requests. */
+  list(options: { writes?: boolean; filter?: string; limit?: number } = {}): NetworkEntry[] {
+    const all = [...this.entries.values()].sort((a, b) => a.seq - b.seq);
+    const picked = all.filter((entry) => (!options.writes || isWrite(entry)) && (!options.filter || entry.url.includes(options.filter)));
+    return picked.slice(-(options.limit ?? 50));
+  }
+
+  /** The entry for a request id (the same id appears in effects and lists). */
+  find(requestId: string): NetworkEntry | undefined {
+    return [...this.entries.values()].find((entry) => entry.requestId === requestId);
+  }
+
+  /** Forgets pending requests of a session that went away, so they do not keep the page busy. */
+  dropSession(sessionId: string): void {
+    for (const entry of this.entries.values()) {
+      if (entry.sessionId === sessionId && entry.state === "pending") {
+        entry.state = "failed";
+        entry.error = "session closed";
+      }
+    }
+    for (const listener of this.listeners) listener();
+  }
+
+  /** Subscribes to any change. Returns the unsubscribe function. */
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private trim(): void {
+    if (this.entries.size <= MAX_ENTRIES) return;
+    const oldest = [...this.entries.values()].sort((a, b) => a.seq - b.seq).slice(0, this.entries.size - MAX_ENTRIES);
+    for (const entry of oldest) if (entry.state !== "pending") this.entries.delete(entry.key);
+  }
+}
+
+/** The wire form of an entry, as it appears in action effects. */
+export function toRequestEffect(entry: NetworkEntry): RequestEffect {
+  return {
+    method: entry.method,
+    url: entry.url,
+    state: entry.state,
+    ...(entry.status === undefined ? {} : { status: entry.status }),
+    ...(entry.error === undefined ? {} : { error: entry.error }),
+    requestId: entry.requestId,
+  };
+}

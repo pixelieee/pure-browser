@@ -1,0 +1,107 @@
+// End to end in a real headless Chrome against the fixture site: the hazards the fixture exists for, checked
+// against the server's own record of writes. Skips when no Chrome is installed (set WEBHAND_CHROME to one).
+import assert from "node:assert/strict";
+import { after, before, describe, test } from "node:test";
+import { actions, connect, findChrome, observe } from "@webhand/driver";
+import { startFixture } from "../dist/index.js";
+
+const chrome = findChrome();
+
+describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHROME)" }, () => {
+  let fixture;
+  let connection;
+  let page;
+
+  before(async () => {
+    fixture = await startFixture();
+    connection = await connect({ kind: "launch", headless: true });
+    page = await connection.browser.newPage();
+  });
+  after(async () => {
+    await connection?.close();
+    await fixture?.close();
+  });
+
+  /** The ref of the first snapshot line containing `needle`. */
+  const refOf = async (needle) => {
+    const { lines } = await observe.snapshot(page);
+    const line = lines.find((candidate) => candidate.includes(needle));
+    assert.ok(line, `no line with ${needle} in:\n${lines.join("\n")}`);
+    return /\[ref=(e\d+)\]/.exec(line)[1];
+  };
+
+  test("a covered button is refused without a click, then the order is written exactly once", async () => {
+    fixture.reset();
+    await actions.navigate(page, `${fixture.url}/shop`);
+    const place = await refOf('button "Place order"');
+    await assert.rejects(actions.click(page, { target: place }), (error) => error.code === "TARGET_BLOCKED" && error.outcome === "not_applied");
+    assert.equal(fixture.state.orders.length, 0);
+    await actions.click(page, { target: await refOf('button "Accept cookies"') });
+    await actions.select(page, { target: await refOf('combobox "Quantity"'), value: "3" });
+    const report = await actions.click(page, { target: place });
+    assert.equal(report.effects.writes.length, 1);
+    assert.equal(report.effects.writes[0].status, 201);
+    assert.deepEqual(
+      fixture.state.orders.map((order) => order.quantity),
+      [3],
+    );
+  });
+
+  test("a confirm dialog is reported by the click and handled by the next action", async () => {
+    fixture.reset();
+    await actions.navigate(page, `${fixture.url}/items`);
+    const report = await actions.click(page, { target: await refOf('button "Delete item 1"') });
+    assert.equal(report.effects.dialog?.type, "confirm");
+    assert.equal(fixture.state.deleted.length, 0);
+    const handled = await actions.dialog(page, { accept: true });
+    assert.equal(handled.effects.writes[0].method, "DELETE");
+    assert.deepEqual(fixture.state.deleted, [1]);
+  });
+
+  test("fields inside a cross-site (out-of-process) iframe can be filled and clicked", async () => {
+    fixture.reset();
+    await actions.navigate(page, `${fixture.url}/frames`);
+    const { lines } = await observe.snapshot(page);
+    const cross = lines.findIndex((line) => line.includes('iframe "Cross-site frame"'));
+    const input = /\[ref=(e\d+)\]/.exec(lines.slice(cross).find((line) => line.includes("textbox"))).at(1);
+    const button = /\[ref=(e\d+)\]/.exec(lines.slice(cross).find((line) => line.includes("Send message"))).at(1);
+    const filled = await actions.fill(page, { target: input, text: "hi from far away" });
+    assert.equal(filled.result.matches, true);
+    const sent = await actions.click(page, { target: button });
+    assert.match(sent.effects.writes[0].url, /^http:\/\/localhost:/);
+    assert.deepEqual(fixture.state.frameMessages, ["hi from far away"]);
+  });
+
+  test("a popup is adopted and reported as opened", async () => {
+    await actions.navigate(page, `${fixture.url}/popup`);
+    const report = await actions.click(page, { target: await refOf("Open the help center") });
+    assert.equal(report.effects.opened.length, 1);
+    assert.match(report.effects.opened[0].url, /\/help$/);
+    const popup = connection.browser.page(report.effects.opened[0].pageId);
+    await connection.browser.closePage(popup.id);
+    connection.browser.select(page.id);
+  });
+
+  test("refs from an earlier document fail as stale instead of hitting a new element", async () => {
+    await actions.navigate(page, `${fixture.url}/shop`);
+    const { page: state } = await observe.snapshot(page);
+    const ref = await refOf('link "Settings"');
+    await actions.navigate(page, `${fixture.url}/settings`);
+    await assert.rejects(
+      actions.click(page, { target: ref, epoch: state.epoch }),
+      (error) => error.code === "STALE_REF" && error.outcome === "not_applied",
+    );
+  });
+
+  test("a password is read back masked and a validation message is visible after submit", async () => {
+    await actions.navigate(page, `${fixture.url}/login`);
+    const filled = await actions.fill(page, { target: await refOf('textbox "Password"'), text: "correct horse" });
+    assert.equal(filled.result.masked, true);
+    assert.ok(!JSON.stringify(filled).includes("correct horse"));
+    await actions.navigate(page, `${fixture.url}/settings`);
+    await observe.snapshot(page);
+    await actions.click(page, { target: await refOf('button "Save settings"') });
+    const { changes } = await observe.snapshot(page, { diff: true });
+    assert.deepEqual(changes, ['+ text "Display name is required"']);
+  });
+});

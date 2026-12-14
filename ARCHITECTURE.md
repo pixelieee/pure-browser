@@ -1,0 +1,120 @@
+# Architecture
+
+webhand gives a local agent a hand in a Chrome browser. The agent runs commands (`open`, `snapshot`, `click e12`,
+`fill e5 …`); webhand runs them with real input and reports, for every action, **what it did to the page**: whether it
+was applied, what navigated, which state-changing requests the page sent and how the server answered, which pages
+and dialogs opened, and what changed on screen.
+
+This file is the map. The rules for changing the code are in [AGENTS.md](AGENTS.md).
+
+## Packages
+
+| Package | What it is |
+|---|---|
+| `protocol` | Types and constants shared by everyone: the outcome model, error codes, action reports, the extension wire format. No code that does I/O. |
+| `driver` | Everything that talks to Chrome: transports, pages, frames, the network log, snapshots and refs, actions, observations, launching Chrome. A library with no CLI. |
+| `cli` | The `webhand` command: one command registry served three ways (command line, a per-session daemon, an MCP server on stdio). |
+| `extension` | The Chrome extension: a thin relay from the host to `chrome.debugger`, for tabs the host opened. No browser logic. |
+| `bench` | Evaluation: fixture sites with known hazards, a fault-injecting proxy, tasks, agent adapters (pi, pure) and scoring against server-side truth. |
+
+## Dependency rule
+
+| Package | May import |
+|---|---|
+| `protocol` | nothing of ours |
+| `driver` | `protocol` |
+| `cli` | `driver`, `protocol` |
+| `extension` | `protocol` |
+| `bench` | `driver`, `protocol` |
+
+- `scripts/check-deps.mjs` reads this table and fails CI on any import it does not allow, on deep imports
+  (`@webhand/driver/src/...`) and on relative paths that leave a package.
+- `extension` imports `protocol` for types only: the service worker ships without a bundler, so its few run-time
+  constants are copied into `extension/src/wire.ts` and a test fails when the copies drift.
+- Third-party run-time dependencies: `ws` in `driver` (the extension needs a WebSocket server; Node has only a
+  client). Nothing else.
+
+## How a command flows
+
+```
+agent ──shell──▶ webhand click e12 ──HTTP+token──▶ daemon (one per session)
+                                                    │  Session: queue, lazy connection
+                                                    ▼
+                                              driver: act(page, steps)
+                                                    │  prepare → dispatch → settle → report
+                                                    ▼
+                                              Transport ──▶ Chrome
+                                   (CdpTransport: launched Chrome / DevTools port,
+                                    ExtensionTransport: the user's Chrome via the extension)
+```
+
+1. **CLI** parses the words against the command's declared parameters, finds or starts the session daemon
+   (`~/.webhand/daemon-<session>.json`), and posts the command.
+2. **Daemon** validates the arguments again (the MCP path arrives as JSON), runs one command at a time per
+   session, and answers with text for the model, JSON data, and an optional image.
+3. **Driver** runs actions through `act()`, which decides the outcome (below).
+4. **Transport** carries DevTools commands and events. Everything above it is written once for both adapters.
+
+## The outcome contract
+
+Every action is two steps, `prepare` and `dispatch`, and `dispatch` calls `markDispatched()` immediately before
+the first input that can change the page.
+
+| When it fails | Outcome | Retry |
+|---|---|---|
+| During `prepare` (bad ref, covered element, disabled field, stale document) | `not_applied` | safe |
+| In `dispatch` before `markDispatched()` | `not_applied` | safe |
+| In a page script that checks before it mutates (option not found, not editable) | `not_applied` | safe |
+| After `markDispatched()` (connection lost, page crashed, script threw) | `unknown`, with the effects seen so far | check the page first |
+| It returned | `applied`, with effects; `settled: false` when the page was still busy at the budget | — |
+
+`unknown` is never rounded to a guess. An agent that sees `unknown` and a `write:` line knows the server may
+already have the order.
+
+## Effects
+
+`NetworkLog` records every request of a page's sessions (root and out-of-process frames). An action marks the log
+before dispatch and reports what started after the mark:
+
+- `writes`: requests other than GET/HEAD/OPTIONS, with final status or failure. Form POST navigations count.
+- `navigation`: `new_document` (refs are now stale) or `same_document` (pushState, hash).
+- `opened`: pages opened by this page (popups are adopted and become current).
+- `dialog`: an alert/confirm/prompt that opened. Input commands stop waiting as soon as one opens, because Chrome
+  does not answer them until the dialog closes.
+- The CLI adds **page changes**: a diff of the accessibility snapshot against the last one, when the document is
+  the same. A validation message that appears after a click is in the click's own report.
+
+Settling waits for main-frame loading to stop and for no busy request for 400 ms, within a budget (3 s for
+actions, 10 s for navigation). Streaming requests and requests older than 8 s do not count as busy.
+
+## Pages, frames and refs
+
+- A `Page` is one tab: a root session plus a child session per out-of-process iframe (`Target.setAutoAttach` with
+  `flatten`). Same-process iframes are reached from the root session.
+- Every new main-frame document increments the page's **epoch**. A ref (`e12`) names one DOM node in one session
+  for one epoch; on a new document all refs are dropped and old ones fail with `STALE_REF`. Within an epoch a node
+  keeps its ref across snapshots, so snapshots can be diffed.
+- Click points come from a hit test in the page (`pagescripts.ts`): the point must reach the element itself, or a
+  non-interactive descendant, through shadow roots. Covered elements fail with `TARGET_BLOCKED` naming the cover.
+  Points are translated through same-process frames in the page and through out-of-process frame owners on the
+  host.
+
+## Reaching Chrome
+
+| Mode | Transport | When |
+|---|---|---|
+| `launch` / `headed` | `CdpTransport` to a Chrome webhand starts with a temporary profile | CI, evaluation, agents kept away from the user's profile |
+| `cdp:<url>` | `CdpTransport` to an existing DevTools endpoint | a browser someone else started with a debugging port |
+| `extension` | `ExtensionTransport`; the extension connects out to the host on `127.0.0.1:47290-47297` | the user's own Chrome with its logins |
+
+Since Chrome 136 the default profile ignores `--remote-debugging-port`, so the extension is the way into the
+user's daily browser. It opens agent tabs in a named tab group, attaches `chrome.debugger` only to those tabs and
+the popups they open, and detaches from all of them when the host goes away. The host accepts only sockets whose
+`Origin` is the webhand extension.
+
+## Future paths, kept open on purpose
+
+- **More transports** (a remote browser, Firefox via WebDriver BiDi) implement `Transport`; nothing above it changes.
+- **Effects are a list of observers** on one action window. Download and storage effects fit the same shape.
+- **The command registry** is the one place a command is declared; a new front end (HTTP API, another RPC) reuses it.
+- **Wire protocol versioning**: `WIRE_PROTOCOL` is checked in the hello; bump it for incompatible changes.

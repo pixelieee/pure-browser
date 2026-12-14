@@ -1,0 +1,70 @@
+// Text for a model to read. Short lines, the outcome first, effects only when there are any.
+import type { ActionReport, Effects, ErrorInfo, PageState } from "@webhand/protocol";
+
+const MAX_LIST = 12;
+
+/** "p1 "Title" https://… (epoch p1.3)". */
+export function formatPage(page: PageState): string {
+  return `${page.pageId} ${JSON.stringify(page.title)} ${page.url} (epoch ${page.epoch})`;
+}
+
+/** The effect lines of a report or an error; empty when nothing happened. */
+export function formatEffects(effects: Effects | undefined): string[] {
+  if (!effects) return [];
+  const lines: string[] = [];
+  if (effects.navigation) {
+    const kind = effects.navigation.kind === "new_document" ? "new document, old refs are stale" : "same document";
+    lines.push(`navigation: ${effects.navigation.from} -> ${effects.navigation.to} (${kind})`);
+  }
+  for (const write of effects.writes.slice(0, MAX_LIST)) {
+    const status = write.state === "finished" ? `${write.status ?? "?"}` : write.state === "failed" ? `failed: ${write.error ?? "error"}` : "pending";
+    lines.push(`write: ${write.method} ${write.url} -> ${status} [${write.requestId}]`);
+  }
+  if (effects.writes.length > MAX_LIST) lines.push(`write: … ${effects.writes.length - MAX_LIST} more`);
+  for (const page of effects.opened) lines.push(`opened: ${formatPage(page)} (now the current page; \`tab <id>\` switches back)`);
+  if (effects.dialog) lines.push(`dialog: ${effects.dialog.type} ${JSON.stringify(effects.dialog.message)} (accept or dismiss it next)`);
+  return lines;
+}
+
+/** A successful action. */
+export function formatReport(report: ActionReport, changes?: string[]): string {
+  const lines = [`ok · ${formatPage(report.page)} · ${report.settled ? "settled" : "still busy"} in ${report.ms} ms`];
+  lines.push(...formatEffects(report.effects));
+  if (report.result !== undefined) lines.push(`result: ${stringify(report.result)}`);
+  if (changes) {
+    if (changes.length === 0) lines.push("page changes: none visible");
+    else lines.push("page changes:", ...changes);
+  }
+  return lines.join("\n");
+}
+
+const NEXT: Record<ErrorInfo["recovery"], string> = {
+  fix_input: "fix the arguments",
+  open_page: "open a page",
+  connect: "check the browser connection (webhand status)",
+  snapshot: "take a new snapshot",
+  inspect: "look at the page before deciding",
+  handle_dialog: "accept or dismiss the dialog",
+  wait: "wait, then look again",
+  none: "nothing to retry",
+};
+
+const RETRY: Record<ErrorInfo["retrySafety"], string> = {
+  safe: "safe to retry",
+  verify_first: "check the page before retrying",
+  forbidden: "do not retry",
+};
+
+/** A failure: what happened, whether the page changed, and what to do next. */
+export function formatError(error: ErrorInfo): string {
+  const lines = [`error ${error.code}: ${error.message}`, `outcome: ${error.outcome} · ${RETRY[error.retrySafety]} · next: ${NEXT[error.recovery]}`];
+  lines.push(...formatEffects(error.effects));
+  return lines.join("\n");
+}
+
+/** Compact JSON for results; strings stay as they are. */
+export function stringify(value: unknown): string {
+  if (typeof value === "string") return value;
+  const text = JSON.stringify(value);
+  return text.length > 2000 ? `${text.slice(0, 2000)}…` : text;
+}

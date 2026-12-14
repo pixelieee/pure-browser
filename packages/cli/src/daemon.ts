@@ -1,0 +1,137 @@
+// The daemon: a loopback HTTP server that holds one Session, so short-lived CLI calls share one browser. Requests
+// need the bearer token from the state file; requests that carry an Origin (a web page) or a foreign Host header
+// (DNS rebinding) are refused before the token is even checked.
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { type BrowserTarget, WebhandError, toErrorInfo } from "@webhand/driver";
+import { validate } from "./args.js";
+import { findCommand } from "./commands.js";
+import { type DaemonState, sessionFiles } from "./paths.js";
+import { Session } from "./session.js";
+
+/** Options for runDaemon. */
+export interface DaemonOptions {
+  home: string;
+  session: string;
+  /** The browser text as given (launch, headed, extension, cdp:<url>), recorded in the state file. */
+  browserText: string;
+  target: BrowserTarget;
+  /** Stop after this long without a request. Default 30 minutes; 0 never. */
+  idleMs?: number;
+}
+
+/** A running daemon. */
+export interface DaemonHandle {
+  state: DaemonState;
+  /** Resolves when the daemon has stopped. */
+  stopped: Promise<void>;
+  stop(): Promise<void>;
+}
+
+const MAX_BODY = 8 * 1024 * 1024;
+
+async function readBody(request: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_BODY) throw new WebhandError("INVALID_INPUT", "Request body too large.");
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+function send(response: ServerResponse, status: number, body: unknown): void {
+  const text = JSON.stringify(body);
+  response.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(text) });
+  response.end(text);
+}
+
+function tokenMatches(header: string | undefined, token: string): boolean {
+  const given = Buffer.from(header?.startsWith("Bearer ") ? header.slice(7) : "");
+  const expected = Buffer.from(token);
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+/** Starts a daemon and publishes its state file. */
+export async function runDaemon(options: DaemonOptions): Promise<DaemonHandle> {
+  const files = sessionFiles(options.home, options.session);
+  const session = new Session(options.session, options.target);
+  const token = randomBytes(24).toString("hex");
+  const idleMs = options.idleMs ?? 30 * 60_000;
+  let idleTimer: NodeJS.Timeout | undefined;
+  let resolveStopped: () => void = () => undefined;
+  const stopped = new Promise<void>((resolve) => {
+    resolveStopped = resolve;
+  });
+  let stopping = false;
+
+  const server = createServer((request, response) => {
+    void handle(request, response).catch((error: unknown) => send(response, 500, { ok: false, error: toErrorInfo(error) }));
+  });
+
+  const touch = () => {
+    clearTimeout(idleTimer);
+    if (idleMs > 0) idleTimer = setTimeout(() => void stop(), idleMs).unref();
+  };
+
+  async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const port = (server.address() as AddressInfo).port;
+    if (request.headers.origin !== undefined || (request.headers.host !== `127.0.0.1:${port}` && request.headers.host !== `localhost:${port}`)) {
+      return send(response, 403, { ok: false, error: { message: "forbidden" } });
+    }
+    if (!tokenMatches(request.headers.authorization, token)) return send(response, 401, { ok: false, error: { message: "bad token" } });
+    touch();
+    if (request.method === "GET" && request.url === "/health") return send(response, 200, { ok: true, pid: process.pid, session: options.session });
+    if (request.method === "POST" && request.url === "/shutdown") {
+      send(response, 200, { ok: true });
+      setImmediate(() => void stop());
+      return;
+    }
+    if (request.method === "POST" && request.url === "/run") {
+      const body = JSON.parse(await readBody(request)) as { command?: string; args?: Record<string, unknown> };
+      try {
+        const command = findCommand(String(body.command));
+        const args = validate(body.args ?? {}, command.params);
+        const output = await session.run(() => command.run(session, args));
+        return send(response, 200, { ok: true, output });
+      } catch (error) {
+        return send(response, 200, { ok: false, error: toErrorInfo(error) });
+      }
+    }
+    send(response, 404, { ok: false, error: { message: "not found" } });
+  }
+
+  async function stop(): Promise<void> {
+    if (stopping) return stopped;
+    stopping = true;
+    clearTimeout(idleTimer);
+    await session.close().catch(() => undefined);
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    server.closeAllConnections();
+    const published = await readFile(files.state, "utf8").catch(() => "");
+    if (published.includes(`"pid":${process.pid},`)) await rm(files.state, { force: true });
+    resolveStopped();
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
+  const state: DaemonState = {
+    pid: process.pid,
+    port: (server.address() as AddressInfo).port,
+    token,
+    session: options.session,
+    browser: options.browserText,
+    startedAt: new Date().toISOString(),
+  };
+  await mkdir(options.home, { recursive: true });
+  const temporary = `${files.state}.${process.pid}.tmp`;
+  await writeFile(temporary, JSON.stringify(state), { mode: 0o600 });
+  await rename(temporary, files.state);
+  touch();
+  return { state, stopped, stop };
+}
