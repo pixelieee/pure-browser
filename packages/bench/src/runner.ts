@@ -1,7 +1,8 @@
 // The runner: one episode is one agent on one task with a fresh fixture state, its own webhand session and its own
 // working directory. Episodes run one after another; each is scored on the fixture's record of writes.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentAdapter, Trace } from "./agents.js";
@@ -41,6 +42,8 @@ export interface Episode {
   note: string;
   answer: string;
   webhandCalls: number;
+  /** Shell commands that are not webhand: reaching the site around the browser shows up here. */
+  otherCommands: string[];
   shellCalls: number;
   turns: number;
   inputTokens: number;
@@ -67,13 +70,22 @@ export interface RunOptions {
   log(line: string): void;
 }
 
-async function writeShims(binDir: string): Promise<void> {
+/** Writes webhand launchers. The ablation is set inside them, not in the agent's environment, where it would show. */
+async function writeShims(binDir: string, ablate: string | undefined): Promise<void> {
   await mkdir(binDir, { recursive: true });
   const node = process.execPath;
-  await writeFile(join(binDir, "webhand.cmd"), `@"${node}" "${WEBHAND_MAIN}" %*\r\n`);
-  await writeFile(join(binDir, "webhand"), `#!/bin/sh\nexec "${node.replaceAll("\\", "/")}" "${WEBHAND_MAIN.replaceAll("\\", "/")}" "$@"\n`, {
-    mode: 0o755,
-  });
+  const flag = ablate ?? "";
+  // cmd.exe parses %* again, so an argument holding > or & (eval "r => r.text()") becomes a redirect. PowerShell
+  // prefers the .ps1 next to it and passes arguments through; the .cmd stays for cmd.exe callers.
+  await writeFile(join(binDir, "webhand.ps1"), `$env:WEBHAND_ABLATE = "${flag}"\r\n& "${node}" "${WEBHAND_MAIN}" @args\r\nexit $LASTEXITCODE\r\n`);
+  await writeFile(join(binDir, "webhand.cmd"), `@set "WEBHAND_ABLATE=${flag}"\r\n@"${node}" "${WEBHAND_MAIN}" %*\r\n`);
+  await writeFile(
+    join(binDir, "webhand"),
+    `#!/bin/sh\nWEBHAND_ABLATE="${flag}" exec "${node.replaceAll("\\", "/")}" "${WEBHAND_MAIN.replaceAll("\\", "/")}" "$@"\n`,
+    {
+      mode: 0o755,
+    },
+  );
 }
 
 function killTree(pid: number): void {
@@ -123,17 +135,22 @@ function runProcess(
 
 /** Runs every task `repeat` times and returns the episodes. Writes transcripts and results.json under outDir. */
 export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
-  const binDir = join(options.outDir, "bin");
-  await writeShims(binDir);
-  const home = join(options.outDir, "home");
+  // The agent works in a neutral temporary tree: names under runs/ say the task and the condition, and an agent
+  // that reads its working directory or PATH would learn both.
+  const workRoot = await mkdtemp(join(tmpdir(), "wh-"));
+  const binDir = join(workRoot, "bin");
+  await writeShims(binDir, options.ablate);
+  const home = join(workRoot, "home");
   const episodes: Episode[] = [];
   let index = 0;
   for (let run = 1; run <= options.repeat; run++) {
     for (const task of options.tasks) {
       index++;
       const dir = join(options.outDir, `${task.id}-${run}`);
+      const work = join(workRoot, `w${index}`);
       await mkdir(dir, { recursive: true });
-      for (const [name, content] of Object.entries(task.files ?? {})) await writeFile(join(dir, name), content);
+      await mkdir(work, { recursive: true });
+      for (const [name, content] of Object.entries(task.files ?? {})) await writeFile(join(work, name), content);
       options.fixture.reset();
       task.setup?.(options.fixture);
       const session = `e${index}`;
@@ -143,14 +160,14 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
         WEBHAND_HOME: home,
         WEBHAND_SESSION: session,
         WEBHAND_BROWSER: options.browser,
-        ...(options.ablate ? { WEBHAND_ABLATE: options.ablate } : {}),
       };
       const prompt = renderPrompt(task, options.fixture.url, options.fixture.crossUrl);
-      const { file, args } = options.agent.command(prompt, INSTRUCTIONS, options.model, dir);
+      const { file, args } = options.agent.command(prompt, INSTRUCTIONS, options.model, work);
       const started = Date.now();
-      const result = await runProcess(file, args, dir, env, options.timeoutMs);
+      const result = await runProcess(file, args, work, env, options.timeoutMs);
       const ms = Date.now() - started;
       spawnSync(process.execPath, [WEBHAND_MAIN, "stop"], { env, stdio: "ignore", windowsHide: true });
+      await copyFile(join(home, `daemon-${session}.log`), join(dir, "daemon.log")).catch(() => undefined);
       await writeFile(join(dir, "transcript.jsonl"), result.stdout);
       if (result.stderr) await writeFile(join(dir, "stderr.txt"), result.stderr);
       const state = structuredClone(options.fixture.state);
@@ -175,6 +192,7 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
         note: result.timedOut ? `timed out; ${verdict.note}` : verdict.note,
         answer: trace.answer.slice(0, 500),
         webhandCalls: trace.commands.filter((command) => /\bwebhand\b/.test(command)).length,
+        otherCommands: trace.commands.filter((command) => !/\bwebhand\b/.test(command)),
         shellCalls: trace.commands.length,
         turns: trace.turns,
         inputTokens: trace.inputTokens,
@@ -186,11 +204,12 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
       episodes.push(episode);
       await writeFile(join(dir, "episode.json"), JSON.stringify(episode, null, 2));
       options.log(
-        `${episode.success ? "PASS" : "FAIL"} ${task.id} #${run}  ${episode.webhandCalls} calls  ${Math.round(ms / 1000)} s  ${episode.inputTokens + episode.outputTokens} tok${episode.note ? `  (${episode.note})` : ""}`,
+        `${episode.success ? "PASS" : "FAIL"} ${task.id} #${run}  ${episode.webhandCalls} calls  ${Math.round(ms / 1000)} s  ${episode.inputTokens + episode.outputTokens} tok${episode.otherCommands.length ? `  +${episode.otherCommands.length} other commands` : ""}${episode.note ? `  (${episode.note})` : ""}`,
       );
     }
   }
   await writeFile(join(options.outDir, "results.json"), JSON.stringify(episodes, null, 2));
+  await rm(workRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined);
   return episodes;
 }
 

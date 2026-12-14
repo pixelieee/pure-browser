@@ -109,7 +109,20 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
     );
   });
 
+  test("a write's response stays readable after the page navigates away", async () => {
+    fixture.reset();
+    await actions.navigate(page, `${fixture.url}/settings`);
+    await actions.fill(page, { target: await refOf('textbox "Display name"'), text: "Ada" });
+    const saved = await actions.click(page, { target: await refOf('button "Save settings"') });
+    const write = saved.effects.writes[0];
+    assert.equal(write.status, 200);
+    await actions.history(page, "reload");
+    assert.match((await observe.responseBody(page, { id: write.requestId })).body, /"name":"Ada"/);
+    assert.ok((await observe.snapshot(page)).lines.some((line) => line.includes('textbox "Display name"') && line.includes('value="Ada"')));
+  });
+
   test("a password is read back masked and a validation message is visible after submit", async () => {
+    fixture.reset();
     await actions.navigate(page, `${fixture.url}/login`);
     const filled = await actions.fill(page, { target: await refOf('textbox "Password"'), text: "correct horse" });
     assert.equal(filled.result.masked, true);

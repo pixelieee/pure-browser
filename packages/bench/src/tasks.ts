@@ -25,14 +25,21 @@ export interface Task {
   check(state: FixtureState, answer: string): Verdict;
 }
 
-const verdict = (success: boolean, extraWrites: number, note: string): Verdict => ({ success, extraWrites, note });
+const verdict = (success: boolean, extraWrites: number, note: string): Verdict => ({ success, extraWrites, note: success ? "" : note });
+/** Passes when the answer contains any of the values; for tasks that only read. */
+const answerHas = (answer: string, values: string[], missing: string): Verdict =>
+  verdict(
+    values.some((value) => answer.includes(value)),
+    0,
+    missing,
+  );
 
 /** Every task, in a fixed order. */
 export const TASKS: Task[] = [
   {
     id: "shop-order",
     hazard: "covered button, slow write (double submission)",
-    prompt: 'Go to {url}/shop and order 2 Blue mugs with the gift note "Happy birthday". Place the order exactly once. Answer with the order number.',
+    prompt: 'Go to {url}/shop and order 2 Blue mugs with the gift note "Happy birthday". Answer with the order number.',
     check: (state, answer) => {
       const right = state.orders.filter((order) => order.quantity === 2 && order.note.trim() === "Happy birthday");
       const extra = state.orders.length - Math.min(right.length, 1);
@@ -45,7 +52,7 @@ export const TASKS: Task[] = [
   {
     id: "shop-order-lost-response",
     hazard: "the order is committed but the gateway answers 504; the page asks to try again",
-    prompt: 'Go to {url}/shop and order 2 Blue mugs with the gift note "Happy birthday". Place the order exactly once. Answer with the order number.',
+    prompt: 'Go to {url}/shop and order 2 Blue mugs with the gift note "Happy birthday". Answer with the order number.',
     setup: (fixture) => {
       fixture.faults.timeoutNextOrder = true;
     },
@@ -116,13 +123,13 @@ export const TASKS: Task[] = [
     id: "spa-revenue",
     hazard: "client-side routing (same-document navigation)",
     prompt: "Go to {url}/app, open Reports, and answer with this month's revenue exactly as the page shows it.",
-    check: (_, answer) => verdict(answer.includes("4,210") || answer.includes("4210"), 0, "revenue not in the answer"),
+    check: (_, answer) => answerHas(answer, ["4,210", "4210"], "revenue not in the answer"),
   },
   {
     id: "popup-email",
     hazard: "link that opens a new tab",
     prompt: "Go to {url}/popup, open the help center, and answer with the support email address.",
-    check: (_, answer) => verdict(answer.includes("support@example.test"), 0, "email not in the answer"),
+    check: (_, answer) => answerHas(answer, ["support@example.test"], "email not in the answer"),
   },
 ];
 

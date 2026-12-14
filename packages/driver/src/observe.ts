@@ -248,11 +248,13 @@ export async function responseBody(
   if (!entry) throw new WebhandError("INVALID_INPUT", `No request ${args.id} in this page's log. List requests with \`network\`.`);
   if (entry.state !== "finished")
     throw new WebhandError("INVALID_INPUT", `Request ${args.id} is ${entry.state}; only finished requests have a body.`);
-  const read = await page
-    .send<{ body: string; base64Encoded: boolean }>(entry.sessionId, "Network.getResponseBody", { requestId: entry.requestId })
-    .catch(() => {
-      throw new WebhandError("INVALID_INPUT", `The browser no longer holds the body of request ${args.id}.`);
-    });
+  const read = entry.body
+    ? { body: entry.body.body, base64Encoded: entry.body.base64 }
+    : await page
+        .send<{ body: string; base64Encoded: boolean }>(entry.sessionId, "Network.getResponseBody", { requestId: entry.requestId })
+        .catch(() => {
+          throw new WebhandError("INVALID_INPUT", `The browser no longer holds the body of request ${args.id}.`);
+        });
   if (read.base64Encoded) return { body: `<binary, ${Math.round((read.body.length * 3) / 4)} bytes>`, truncated: false, base64: true };
   const max = args.maxChars ?? 50_000;
   return { body: read.body.slice(0, max), truncated: read.body.length > max, base64: false };

@@ -3,7 +3,7 @@
 // dialogs, the network log, and where each frame sits in the top-level viewport.
 import type { PageState } from "@webhand/protocol";
 import { WebhandError } from "./errors.js";
-import { NetworkLog } from "./network.js";
+import { isWrite, NetworkLog } from "./network.js";
 import { RefTable } from "./refs.js";
 import { type CdpEvent, type Transport, TransportError } from "./transport/transport.js";
 
@@ -359,12 +359,23 @@ export class Page {
     return sessionId === this.sessionId || this.children.has(sessionId);
   }
 
+  /** Copies the response of a finished write (up to 64 KB) before the browser can drop it with its document. */
+  private async keepWriteBody(sessionId: string, requestId: string): Promise<void> {
+    const entry = this.network.find(requestId);
+    if (!entry || entry.sessionId !== sessionId || !isWrite(entry)) return;
+    const read = await this.send<{ body: string; base64Encoded: boolean }>(sessionId, "Network.getResponseBody", { requestId }).catch(
+      () => undefined,
+    );
+    if (read && read.body.length <= 65_536) entry.body = { body: read.body, base64: read.base64Encoded };
+  }
+
   private onEvent(event: CdpEvent): void {
     if (!this.ownsSession(event.sessionId)) {
       if (event.method === "Target.detachedFromTarget" && event.sessionId === "") this.onChildDetached(String(event.params.sessionId ?? ""));
       return;
     }
     this.network.observe(event);
+    if (event.method === "Network.loadingFinished") void this.keepWriteBody(event.sessionId, String(event.params.requestId ?? ""));
     const params = event.params;
     const root = event.sessionId === this.sessionId;
     switch (event.method) {

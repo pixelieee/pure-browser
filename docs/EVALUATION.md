@@ -28,7 +28,9 @@ see a difference.
 ## Tasks
 
 Each task is built around one hazard and scored on the fixture server's own record (`/api/state`), never on the
-agent's claim. See `packages/bench/src/tasks.ts`.
+agent's claim. See `packages/bench/src/tasks.ts`. Prompts read like a user's request and do not name the hazard: an
+early version said "Place the order exactly once", and that sentence alone made agents check before retrying
+with or without effects.
 
 | Task | Hazard |
 |---|---|
@@ -56,6 +58,19 @@ With n episodes per condition (n ≥ 30 per agent before any claim):
   with success not lower by more than 5 points, on both agents.
 - **No claim**: a difference under 5 points, or one agent only. Report it as such.
 - Token cost is reported, not gated: reports are longer, but they may save snapshot calls.
+
+## Threats to validity
+
+- **Prompts that name the hazard.** "Place the order exactly once" made agents verify before retrying in both
+  conditions. Prompts now read like a user's request.
+- **The shell is a second way in.** Agents drive webhand through a shell tool, and the fixture is on loopback, so an
+  agent can `curl` the site directly. One ablated episode, after placing a duplicate order, sent `DELETE` requests
+  to guessed API paths to undo it. Scoring reads the server's record, so this cannot hide a failure, but it can
+  change state outside the browser. Transcripts are checked for commands other than webhand.
+- **Fixture realism.** Every page and fault is ours. A fault only counts if real sites show it: a 504 from a
+  gateway after the backend committed is the common case, and Chrome's own silent resend of a POST on a reset
+  connection (found while building this task) is a reason not to fake it with a dropped socket.
+- **Small n, two agents, one model each.** Claims wait for the n in the decision rules.
 
 ## Running
 

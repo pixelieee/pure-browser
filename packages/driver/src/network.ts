@@ -1,6 +1,7 @@
 // NetworkLog: the requests one page made, built from Network.* events of its root and child sessions. It answers
 // three questions: what did the page send while an action ran (effects), is the page quiet (settling), and what did
-// a response contain (bodies are read on demand from the browser, never stored here).
+// a response contain. Bodies are read from the browser on demand; the page keeps a copy of each write's response
+// (body below), because the browser drops bodies when the document goes away and a write's answer matters most.
 import type { RequestEffect } from "@webhand/protocol";
 import type { CdpEvent } from "./transport/transport.js";
 
@@ -22,6 +23,14 @@ export interface NetworkEntry {
   startedAt: number;
   /** A main-frame or subframe document load. */
   isDocument: boolean;
+  /** The response of a finished write, kept by the page so it outlives the document. */
+  body?: ResponseBody;
+}
+
+/** A response body as read from the browser. */
+export interface ResponseBody {
+  body: string;
+  base64: boolean;
 }
 
 /** Methods that cannot change server state by convention. */

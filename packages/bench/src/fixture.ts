@@ -98,11 +98,18 @@ const PAGES: Record<string, (fixture: { crossUrl: string }) => string> = {
          <label for="country">Country</label><select id="country"><option value="">Choose…</option><option value="de">Germany</option><option value="jp">Japan</option><option value="br">Brazil</option></select>
          <label for="birthday">Birthday</label><input id="birthday" type="date">
          <label><input id="newsletter" type="checkbox"> Send me the newsletter</label>
-         <label for="avatar">Avatar</label><input id="avatar" type="file">
+         <label for="avatar">Avatar</label><input id="avatar" type="file"><p id="current-avatar"></p>
          <p><button type="submit">Save settings</button></p>
          <p id="message" role="status"></p>
        </form>`,
-      `document.getElementById('settings').onsubmit = async (event) => {
+      `fetch('/api/settings').then((response) => response.json()).then((saved) => {
+         if (saved.name) document.getElementById('name').value = saved.name;
+         if (saved.country) document.getElementById('country').value = saved.country;
+         if (saved.birthday) document.getElementById('birthday').value = saved.birthday;
+         document.getElementById('newsletter').checked = Boolean(saved.newsletter);
+         if (saved.avatar) document.getElementById('current-avatar').textContent = 'Current avatar: ' + saved.avatar.name;
+       });
+       document.getElementById('settings').onsubmit = async (event) => {
          event.preventDefault();
          const message = document.getElementById('message');
          const name = document.getElementById('name').value.trim();
@@ -208,12 +215,13 @@ export async function startFixture(): Promise<Fixture> {
       }
       return json(201, order);
     }
+    if (request.method === "GET" && url.pathname === "/api/settings") return json(200, state.settings.at(-1) ?? {});
     if (request.method === "PUT" && url.pathname === "/api/settings") {
       const input = JSON.parse(await body(request)) as Record<string, unknown>;
       state.settings.push(input);
       const avatar = input.avatar as { name: string; bytes: number } | null;
       if (avatar) state.uploads.push(avatar);
-      return json(200, { ok: true });
+      return json(200, input);
     }
     if (request.method === "DELETE" && url.pathname.startsWith("/api/items/")) {
       state.deleted.push(Number(url.pathname.split("/").pop()));
