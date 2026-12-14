@@ -20,6 +20,8 @@ export interface DaemonOptions {
   target: BrowserTarget;
   /** Stop after this long without a request. Default 30 minutes; 0 never. */
   idleMs?: number;
+  /** Echoed in the state file; see DaemonState.nonce. */
+  nonce?: string;
 }
 
 /** A running daemon. */
@@ -127,6 +129,7 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonHandle> {
     session: options.session,
     browser: options.browserText,
     startedAt: new Date().toISOString(),
+    ...(options.nonce ? { nonce: options.nonce } : {}),
   };
   await mkdir(options.home, { recursive: true });
   const temporary = `${files.state}.${process.pid}.tmp`;

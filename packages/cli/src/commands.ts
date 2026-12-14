@@ -45,9 +45,18 @@ const SETTLE: Param = { name: "settle", type: "number", description: "Most milli
 const str = (args: Args, name: string) => args[name] as string | undefined;
 const num = (args: Args, name: string) => args[name] as number | undefined;
 
+/**
+ * True when WEBHAND_ABLATE lists "effects": actions then answer a bare "ok", like a tool without outcome reports.
+ * Only for evaluation (packages/bench), to measure what the reports are worth.
+ */
+export function effectsAblated(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env.WEBHAND_ABLATE ?? "").split(",").includes("effects");
+}
+
 /** Runs an action and appends the visible page changes since the last snapshot, when the document is the same. */
 async function reportAction(page: Page, args: Args, run: () => Promise<ActionReport>): Promise<Output> {
   const report = await run();
+  if (effectsAblated()) return { text: "ok", data: report };
   let changes: string[] | undefined;
   if (args.diff !== false && page.lastSnapshot && !report.effects.navigation?.kind.startsWith("new") && !page.dialog && !page.closed) {
     const after = await observe.snapshot(page, { diff: true }).catch(() => undefined);
@@ -89,6 +98,7 @@ export const COMMANDS: Command[] = [
       const browser = await session.browser();
       const page = args.new || browser.list().length === 0 ? await browser.newPage() : browser.page(str(args, "page"));
       const report = await actions.navigate(page, str(args, "url") as string, actOptions(args));
+      if (effectsAblated()) return { text: "ok", data: report };
       return { text: `${formatReport(report)}\nnext: snapshot to see the page`, data: report };
     },
   },

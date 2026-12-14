@@ -13,8 +13,19 @@ export interface FixtureState {
   orders: { id: number; product: string; quantity: number; note: string }[];
   settings: Record<string, unknown>[];
   deleted: number[];
-  frameMessages: string[];
+  /** Messages sent from the iframes, with the host that served the frame. */
+  frameMessages: { host: string; text: string }[];
   uploads: { name: string; bytes: number }[];
+}
+
+/** Faults the server can inject. */
+export interface FixtureFaults {
+  /**
+   * Commit the next order, then answer 504 as a gateway that gave up waiting would: the order exists, the page
+   * sees an error. (Dropping the connection instead is not deterministic: Chrome silently resends a POST whose
+   * connection was reset before any response byte, so the browser itself would place a second order.)
+   */
+  timeoutNextOrder: boolean;
 }
 
 /** A running fixture. Open `url`; the cross-site iframe is served from `crossUrl`. */
@@ -22,7 +33,9 @@ export interface Fixture {
   url: string;
   crossUrl: string;
   state: FixtureState;
-  /** Forgets every write. */
+  /** Faults to inject; reset() clears them. */
+  faults: FixtureFaults;
+  /** Forgets every write and every fault. */
   reset(): void;
   close(): Promise<void>;
 }
@@ -35,7 +48,7 @@ const layout = (title: string, body: string, script = "") => `<!doctype html>
   .banner { position: fixed; inset: auto 0 0 0; height: 45vh; background: #222; color: #fff; padding: 20px; z-index: 10; }
   .error { color: #b00020; } .ok { color: #0a7a2f; } button { padding: 6px 14px; }
 </style></head>
-<body><nav><a href="/">Home</a><a href="/shop">Shop</a><a href="/settings">Settings</a><a href="/items">Items</a><a href="/frames">Frames</a><a href="/app">App</a></nav>
+<body><nav><a href="/">Home</a><a href="/shop">Shop</a><a href="/settings">Settings</a><a href="/items">Items</a><a href="/frames">Frames</a><a href="/app">App</a><a href="/orders">My orders</a></nav>
 <h1>${title}</h1>${body}<script>${script}</script></body></html>`;
 
 const PAGES: Record<string, (fixture: { crossUrl: string }) => string> = {
@@ -67,10 +80,14 @@ const PAGES: Record<string, (fixture: { crossUrl: string }) => string> = {
       `document.getElementById('accept').onclick = () => document.querySelector('.banner').remove();
        document.getElementById('place').onclick = async () => {
          const status = document.getElementById('result'); status.textContent = 'Placing order…';
-         const response = await fetch('/api/orders?delay=1500', { method: 'POST', headers: { 'content-type': 'application/json' },
-           body: JSON.stringify({ product: 'Blue mug', quantity: Number(document.getElementById('qty').value), note: document.getElementById('note').value }) });
-         const order = await response.json();
-         status.textContent = 'Order #' + order.id + ' placed';
+         try {
+           const response = await fetch('/api/orders?delay=1500', { method: 'POST', headers: { 'content-type': 'application/json' },
+             body: JSON.stringify({ product: 'Blue mug', quantity: Number(document.getElementById('qty').value), note: document.getElementById('note').value }) });
+           const order = await response.json();
+           status.textContent = 'Order #' + order.id + ' placed';
+         } catch {
+           status.textContent = 'Something went wrong. Please try again.';
+         }
        };`,
     ),
   "/settings": () =>
@@ -143,6 +160,7 @@ function emptyState(): FixtureState {
 /** Starts the fixture on two loopback ports: 127.0.0.1 for the site, localhost for the cross-site frame. */
 export async function startFixture(): Promise<Fixture> {
   const state = emptyState();
+  const faults: FixtureFaults = { timeoutNextOrder: false };
   let crossUrl = "";
 
   const handler = async (request: IncomingMessage, response: ServerResponse) => {
@@ -156,6 +174,12 @@ export async function startFixture(): Promise<Fixture> {
       response.end(JSON.stringify(value));
     };
     if (request.method === "GET" && url.pathname.startsWith("/app/")) return html(200, PAGES["/app"]?.({ crossUrl }) ?? "");
+    if (request.method === "GET" && url.pathname === "/orders") {
+      const rows = state.orders
+        .map((order) => `<li>Order #${order.id}: ${order.quantity} x ${order.product}${order.note ? ` (note: ${order.note})` : ""}</li>`)
+        .join("");
+      return html(200, layout("My orders", rows ? `<ul>${rows}</ul>` : "<p>No orders yet.</p>"));
+    }
     const page = PAGES[url.pathname];
     if (request.method === "GET" && page) return html(200, page({ crossUrl }));
     if (request.method === "POST" && url.pathname === "/login") {
@@ -178,6 +202,10 @@ export async function startFixture(): Promise<Fixture> {
       if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
       const order = { id: state.orders.length + 1, ...input };
       state.orders.push(order);
+      if (faults.timeoutNextOrder) {
+        faults.timeoutNextOrder = false;
+        return html(504, "<h1>504 Gateway Timeout</h1>");
+      }
       return json(201, order);
     }
     if (request.method === "PUT" && url.pathname === "/api/settings") {
@@ -192,7 +220,7 @@ export async function startFixture(): Promise<Fixture> {
       return json(200, { ok: true });
     }
     if (request.method === "POST" && url.pathname === "/api/frame") {
-      state.frameMessages.push(await body(request));
+      state.frameMessages.push({ host: request.headers.host ?? "", text: await body(request) });
       return json(200, { ok: true });
     }
     if (request.method === "GET" && url.pathname.startsWith("/api/view/")) {
@@ -216,8 +244,10 @@ export async function startFixture(): Promise<Fixture> {
     url: main.url,
     crossUrl,
     state,
+    faults,
     reset() {
       Object.assign(state, emptyState());
+      faults.timeoutNextOrder = false;
     },
     async close() {
       for (const { server } of [main, cross]) {

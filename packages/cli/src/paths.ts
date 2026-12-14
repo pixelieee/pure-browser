@@ -28,4 +28,6 @@ export interface DaemonState {
   session: string;
   browser: string;
   startedAt: string;
+  /** Set by the client that started the daemon, so it can tell its daemon from an older one. */
+  nonce?: string;
 }

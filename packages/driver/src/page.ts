@@ -335,24 +335,6 @@ export class Page {
     });
   }
 
-  /** Resolves when `predicate` holds, re-checked on every page event; false at the timeout. */
-  waitUntil(predicate: () => boolean, timeoutMs: number): Promise<boolean> {
-    return new Promise((resolve) => {
-      if (predicate()) return resolve(true);
-      const check = () => {
-        if (!predicate()) return;
-        clearTimeout(timer);
-        this.waiters.delete(check);
-        resolve(true);
-      };
-      const timer = setTimeout(() => {
-        this.waiters.delete(check);
-        resolve(false);
-      }, timeoutMs);
-      this.waiters.add(check);
-    });
-  }
-
   /** Stops listening. The tab itself is closed by the session. */
   dispose(): void {
     this.unsubscribe();

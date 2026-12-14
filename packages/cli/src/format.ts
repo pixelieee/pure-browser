@@ -3,6 +3,9 @@ import type { ActionReport, Effects, ErrorInfo, PageState } from "@webhand/proto
 
 const MAX_LIST = 12;
 
+/** Statuses a gateway sends when it stopped waiting: the request may have been applied behind it. */
+const AMBIGUOUS_STATUS = new Set([502, 503, 504]);
+
 /** "p1 "Title" https://… (epoch p1.3)". */
 export function formatPage(page: PageState): string {
   return `${page.pageId} ${JSON.stringify(page.title)} ${page.url} (epoch ${page.epoch})`;
@@ -17,7 +20,12 @@ export function formatEffects(effects: Effects | undefined): string[] {
     lines.push(`navigation: ${effects.navigation.from} -> ${effects.navigation.to} (${kind})`);
   }
   for (const write of effects.writes.slice(0, MAX_LIST)) {
-    const status = write.state === "finished" ? `${write.status ?? "?"}` : write.state === "failed" ? `failed: ${write.error ?? "error"}` : "pending";
+    const status =
+      write.state === "finished"
+        ? `${write.status ?? "?"}${AMBIGUOUS_STATUS.has(write.status ?? 0) ? "; a gateway gave up, the server may still have applied it, check before retrying" : ""}`
+        : write.state === "failed"
+          ? `no response (${write.error ?? "failed"}); the server may still have applied it, check before retrying`
+          : "no response yet; the server may be applying it";
     lines.push(`write: ${write.method} ${write.url} -> ${status} [${write.requestId}]`);
   }
   if (effects.writes.length > MAX_LIST) lines.push(`write: … ${effects.writes.length - MAX_LIST} more`);
@@ -55,8 +63,9 @@ const RETRY: Record<ErrorInfo["retrySafety"], string> = {
   forbidden: "do not retry",
 };
 
-/** A failure: what happened, whether the page changed, and what to do next. */
-export function formatError(error: ErrorInfo): string {
+/** A failure: what happened, whether the page changed, and what to do next. With bare, only the first line. */
+export function formatError(error: ErrorInfo, bare = false): string {
+  if (bare) return `error ${error.code}: ${error.message}`;
   const lines = [`error ${error.code}: ${error.message}`, `outcome: ${error.outcome} · ${RETRY[error.retrySafety]} · next: ${NEXT[error.recovery]}`];
   lines.push(...formatEffects(error.effects));
   return lines.join("\n");

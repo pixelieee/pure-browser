@@ -47,6 +47,18 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
     );
   });
 
+  test("a write that timed out at the gateway is reported with its status, while the server has it", async () => {
+    fixture.reset();
+    fixture.faults.timeoutNextOrder = true;
+    await actions.navigate(page, `${fixture.url}/shop`);
+    await actions.click(page, { target: await refOf('button "Accept cookies"') });
+    const report = await actions.click(page, { target: await refOf('button "Place order"') });
+    assert.equal(report.effects.writes.length, 1);
+    assert.equal(report.effects.writes[0].status, 504);
+    assert.equal(fixture.state.orders.length, 1);
+    assert.match(await observe.text(page), /Something went wrong/);
+  });
+
   test("a confirm dialog is reported by the click and handled by the next action", async () => {
     fixture.reset();
     await actions.navigate(page, `${fixture.url}/items`);
@@ -69,7 +81,11 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
     assert.equal(filled.result.matches, true);
     const sent = await actions.click(page, { target: button });
     assert.match(sent.effects.writes[0].url, /^http:\/\/localhost:/);
-    assert.deepEqual(fixture.state.frameMessages, ["hi from far away"]);
+    assert.deepEqual(
+      fixture.state.frameMessages.map((message) => message.text),
+      ["hi from far away"],
+    );
+    assert.match(fixture.state.frameMessages[0].host, /^localhost:/);
   });
 
   test("a popup is adopted and reported as opened", async () => {

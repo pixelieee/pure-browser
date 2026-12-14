@@ -1,5 +1,6 @@
 // Observations: reading a page without changing it. Snapshot (accessibility tree with refs, across iframes and
 // out-of-process frames), text, screenshot, waits and the network log.
+import { setTimeout as delay } from "node:timers/promises";
 import type { PageState } from "@webhand/protocol";
 import { WebhandError } from "./errors.js";
 import { type NetworkEntry, isWrite } from "./network.js";
@@ -209,8 +210,8 @@ export async function wait(page: Page, args: WaitArgs): Promise<PageState> {
     if (holds === true) return page.state();
     const left = deadline - Date.now();
     if (left <= 0) throw new WebhandError("TIMEOUT", `The condition did not hold within ${timeoutMs} ms.`);
-    // Re-check after a short interval.
-    await page.waitUntil(() => false, Math.min(150, left));
+    // Page content changes without an event the driver sees, so poll; 150 ms keeps a wait cheap and prompt.
+    await delay(Math.min(150, left));
   }
 }
 

@@ -1,10 +1,12 @@
 // The command layer without a browser: argument parsing, report text, and the daemon's request checks.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { COMMANDS, findCommand, formatError, formatReport, jsonSchema, parseArgv, runDaemon, usage } from "../dist/index.js";
+import { fileURLToPath } from "node:url";
+import { COMMANDS, findCommand, formatEffects, formatError, formatReport, jsonSchema, parseArgv, runDaemon, usage } from "../dist/index.js";
 
 describe("arguments", () => {
   const fill = findCommand("fill").params;
@@ -87,7 +89,18 @@ describe("report text", () => {
     });
     assert.match(text, /^error INPUT_LOST/);
     assert.match(text, /outcome: unknown · check the page before retrying · next: look at the page before deciding/);
-    assert.match(text, /write: POST https:\/\/shop.test\/api\/orders -> pending/);
+    assert.match(text, /write: POST https:\/\/shop.test\/api\/orders -> no response yet; the server may be applying it/);
+  });
+
+  test("a gateway status on a write says the server may still have applied it", () => {
+    const effects = {
+      opened: [],
+      reads: 0,
+      writes: [{ method: "POST", url: "https://shop.test/api/orders", state: "finished", status: 504, requestId: "9" }],
+    };
+    assert.match(formatEffects(effects).join("\n"), /-> 504; a gateway gave up, the server may still have applied it/);
+    const ok = { ...effects, writes: [{ ...effects.writes[0], status: 201 }] };
+    assert.match(formatEffects(ok).join("\n"), /-> 201 \[9\]$/);
   });
 });
 
@@ -141,5 +154,72 @@ describe("daemon", () => {
     assert.equal(bad.ok, false);
     assert.equal(bad.error.code, "INVALID_INPUT");
     assert.equal(bad.error.outcome, "not_applied");
+  });
+});
+
+describe("mcp", () => {
+  test("answers initialize and lists every command as a tool", async () => {
+    const home = await mkdtemp(join(tmpdir(), "webhand-mcp-"));
+    const child = spawn(process.execPath, [fileURLToPath(new URL("../dist/main.js", import.meta.url)), "mcp"], {
+      env: { ...process.env, WEBHAND_HOME: home },
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    const replies = [];
+    let buffer = "";
+    const got = new Promise((resolve) => {
+      child.stdout.on("data", (chunk) => {
+        buffer += chunk;
+        for (let index = buffer.indexOf("\n"); index >= 0; index = buffer.indexOf("\n")) {
+          replies.push(JSON.parse(buffer.slice(0, index)));
+          buffer = buffer.slice(index + 1);
+          if (replies.length === 2) resolve();
+        }
+      });
+    });
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })}\n`);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })}\n`);
+    await got;
+    child.stdin.end();
+    await new Promise((resolve) => child.on("close", resolve));
+    await rm(home, { recursive: true, force: true });
+    assert.equal(replies[0].result.protocolVersion, "2025-06-18");
+    assert.equal(replies[0].result.serverInfo.name, "webhand");
+    assert.deepEqual(
+      replies[1].result.tools.map((tool) => tool.name),
+      COMMANDS.map((command) => command.name),
+    );
+  });
+});
+
+describe("daemon start", () => {
+  test("a caller that waits for the CLI's output pipe to close is not held by the daemon it started", async () => {
+    // Agents' shell tools wait for stdout to close. Through PowerShell the pipe handles are inheritable, and a daemon
+    // started with child_process inherited them and kept the caller waiting for the daemon's whole life.
+    const home = await mkdtemp(join(tmpdir(), "webhand-start-"));
+    const main = fileURLToPath(new URL("../dist/main.js", import.meta.url));
+    const env = { ...process.env, WEBHAND_HOME: home, WEBHAND_SESSION: "pipe" };
+    try {
+      const output = await new Promise((resolve, reject) => {
+        const [shell, args] =
+          process.platform === "win32"
+            ? ["powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `& '${process.execPath}' '${main}' status`]]
+            : ["/bin/sh", ["-c", `'${process.execPath}' '${main}' status`]];
+        const child = spawn(shell, args, { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+        let text = "";
+        child.stdout.on("data", (chunk) => {
+          text += chunk;
+        });
+        const timer = setTimeout(() => reject(new Error("the output pipe stayed open")), 20_000);
+        child.on("close", () => {
+          clearTimeout(timer);
+          resolve(text);
+        });
+      });
+      assert.match(output, /session: pipe/);
+    } finally {
+      await new Promise((resolve) => spawn(process.execPath, [main, "stop"], { env, stdio: "ignore" }).on("close", resolve));
+      await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
   });
 });

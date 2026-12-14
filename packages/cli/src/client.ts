@@ -1,6 +1,7 @@
 // The client side of the daemon: find a running daemon for a session or start one, then run commands on it.
 import { spawn } from "node:child_process";
-import { mkdir, open, readFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { mkdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { WebhandError } from "@webhand/driver";
 import type { ErrorInfo } from "@webhand/protocol";
@@ -60,24 +61,38 @@ export async function ensureDaemon(options: ClientOptions): Promise<DaemonState>
   }
   const files = sessionFiles(options.home, options.session);
   await mkdir(options.home, { recursive: true });
-  const log = await open(files.log, "a");
   const main = fileURLToPath(new URL("./main.js", import.meta.url));
-  const child = spawn(process.execPath, [main, "daemon", "--session", options.session, "--browser", options.browser], {
-    detached: true,
-    stdio: ["ignore", log.fd, log.fd],
-    windowsHide: true,
-    env: { ...process.env, WEBHAND_HOME: options.home },
-  });
-  child.unref();
-  await log.close();
+  const nonce = randomBytes(8).toString("hex");
+  const args = [main, "daemon", "--session", options.session, "--browser", options.browser, "--nonce", nonce, "--log", files.log];
+  startDetached(process.execPath, args, { ...process.env, WEBHAND_HOME: options.home });
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
-    if (child.exitCode !== null) break;
     const state = await readState(files.state);
-    if (state && state.pid === child.pid && (await healthy(state))) return state;
+    if (state && state.nonce === nonce && (await healthy(state))) return state;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   throw new WebhandError("NOT_CONNECTED", `The webhand daemon did not start. See ${files.log}.`);
+}
+
+/**
+ * Starts a process that outlives this one and holds none of its handles. On Windows a child created by Node inherits
+ * every inheritable handle, including this process's stdout pipe, so a caller that waits for that pipe to close (an
+ * agent's shell tool) would wait for the daemon's whole life. Start-Process creates the daemon without inheritance.
+ */
+function startDetached(file: string, args: string[], env: NodeJS.ProcessEnv): void {
+  if (process.platform !== "win32") {
+    spawn(file, args, { detached: true, stdio: "ignore", env }).unref();
+    return;
+  }
+  const literal = (text: string) => `'${text.replaceAll("'", "''")}'`;
+  const argument = (text: string) => literal(/[\s"]/.test(text) ? `"${text.replaceAll('"', '\\"')}"` : text);
+  const script = `Start-Process -FilePath ${literal(file)} -ArgumentList @(${args.map(argument).join(",")}) -WindowStyle Hidden`;
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded], {
+    stdio: "ignore",
+    windowsHide: true,
+    env,
+  }).unref();
 }
 
 /** Runs one command on a daemon. */

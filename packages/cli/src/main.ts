@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // The webhand command. `webhand <command> [args]` runs a command on the session daemon (started on demand);
 // `webhand daemon` runs the daemon in the foreground; `webhand mcp` serves MCP on stdio.
-import { readFileSync } from "node:fs";
+import { createWriteStream, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { WebhandError, parseBrowserTarget, toErrorInfo } from "@webhand/driver";
 import { parseArgv, usage } from "./args.js";
 import { type ClientOptions, ensureDaemon, runRemote, stopDaemon } from "./client.js";
-import { COMMANDS, findCommand } from "./commands.js";
+import { COMMANDS, effectsAblated, findCommand } from "./commands.js";
 import { runDaemon } from "./daemon.js";
 import { formatError } from "./format.js";
 import { serveMcp } from "./mcp.js";
@@ -71,6 +71,20 @@ function helpFor(name: string): string {
   return lines.join("\n");
 }
 
+/** The word after `flag`, if present. */
+function valueAfter(words: string[], flag: string): string | undefined {
+  const index = words.indexOf(flag);
+  return index >= 0 ? words[index + 1] : undefined;
+}
+
+/** Sends this process's stdout and stderr to a file: a background daemon has no console. */
+function redirectOutput(path: string): void {
+  const stream = createWriteStream(path, { flags: "a" });
+  const write = (chunk: string | Uint8Array) => stream.write(chunk);
+  process.stdout.write = write as typeof process.stdout.write;
+  process.stderr.write = write as typeof process.stderr.write;
+}
+
 async function main(argv: string[]): Promise<number> {
   const env = process.env;
   const options = globals(argv, env);
@@ -94,11 +108,15 @@ async function main(argv: string[]): Promise<number> {
       process.stdout.write(`${VERSION}\n`);
       return EXIT.ok;
     case "daemon": {
+      const nonce = valueAfter(words, "--nonce");
+      const log = valueAfter(words, "--log");
+      if (log) redirectOutput(log);
       const daemon = await runDaemon({
         home: client.home,
         session: client.session,
         browserText: client.browser,
         target: parseBrowserTarget(client.browser),
+        ...(nonce ? { nonce } : {}),
       });
       const stop = () => void daemon.stop();
       process.once("SIGINT", stop);
@@ -131,7 +149,7 @@ async function main(argv: string[]): Promise<number> {
       } else if (result.ok) {
         process.stdout.write(`${result.output.text}\n`);
       } else {
-        process.stdout.write(`${formatError(result.error)}\n`);
+        process.stdout.write(`${formatError(result.error, effectsAblated())}\n`);
       }
       return result.ok ? EXIT.ok : EXIT.failed;
     }
@@ -145,7 +163,7 @@ main(process.argv.slice(2)).then(
   (error: unknown) => {
     const info = toErrorInfo(error);
     const usageError = error instanceof WebhandError && error.code === "INVALID_INPUT";
-    process.stdout.write(`${formatError(info)}\n`);
+    process.stdout.write(`${formatError(info, effectsAblated())}\n`);
     process.exitCode = usageError ? EXIT.usage : info.code === "NOT_CONNECTED" ? EXIT.unavailable : EXIT.failed;
   },
 );

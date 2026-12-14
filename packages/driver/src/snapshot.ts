@@ -198,6 +198,18 @@ export function renderAXTree(nodes: AXNode[], options: RenderOptions): string[] 
     parts.push(...flags(node, role));
     const value = clean(node.value?.value);
     if (VALUE_ROLES.has(role) && value && value !== name) parts.push(`value=${quote(clip(value, 80))}`);
+    // A native <select> (combobox over a MenuListPopup): its options go on the same line, without refs, since
+    // they are chosen with `select` and their [selected] state repeats value=.
+    const menu = role === "combobox" ? children.find((child) => clean(child.role?.value) === "MenuListPopup") : undefined;
+    if (menu) {
+      const options = (menu.childIds ?? [])
+        .map((id) => byId.get(id))
+        .filter((child): child is AXNode => !!child && clean(child.role?.value) === "option");
+      const labels = options.slice(0, 25).map((option) => clean(option.name?.value));
+      parts.push(`options=${JSON.stringify(labels)}${options.length > 25 ? ` (+${options.length - 25} more)` : ""}`);
+      emit(depth, parts.join(" "));
+      return;
+    }
     emit(depth, parts.join(" "));
     // A text field's children are its content, already shown as value=.
     if (role === "textbox" || role === "searchbox" || DATE_ROLES.has(role)) return;
