@@ -4,7 +4,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { TASKS, compare, contrasts, fisherExact, pi, pure, runEpisodes, summarize, wilson } from "../dist/index.js";
+import { TASKS, compare, contrasts, directHttp, fisherExact, sensitivity, pi, pure, runEpisodes, summarize, wilson } from "../dist/index.js";
 
 const empty = () => ({ logins: [], orders: [], settings: [], deleted: [], frameMessages: [], uploads: [] });
 const task = (id) => TASKS.find((candidate) => candidate.id === id);
@@ -295,5 +295,33 @@ describe("statistics", () => {
     const text = contrasts(episodes);
     assert.match(text, /\| t \| pi \| full vs no writes \| 8 \/ 8 \| \+100 \(p = 1\.6e-4\) \| -100 \(p = 1\.6e-4\) \|/);
     assert.match(text, /\| t \| both \| full vs no writes \| 16 \/ 16 \|/);
+  });
+
+  test("sensitivity counts provider failures against full reports", () => {
+    const episode = (ablate, success, providerError) => ({
+      task: "t",
+      agent: "pi",
+      model: "m",
+      ablate,
+      success,
+      extraWrites: 0,
+      otherCommands: [],
+      ...(providerError ? { providerError } : {}),
+    });
+    const episodes = [];
+    for (let index = 0; index < 6; index++) episodes.push(episode("", true), episode("writes", false));
+    episodes.push(episode("", true, "Request timed out."), episode("", true, "Request timed out."), episode("writes", false, "terminated"));
+    const text = sensitivity(episodes);
+    // full: 6 of 8 count as passed; no writes: 1 of 7 counts as passed.
+    assert.match(text, /\| t \| pi \| full vs no writes \| 8 \/ 7 \| 3 \| \+61 \(p = 0\.041\) \|/);
+  });
+
+  test("direct HTTP to the app is told apart from other commands", () => {
+    assert.ok(directHttp("curl -s http://127.0.0.1:57885/orders"));
+    assert.ok(directHttp("try { $r = Invoke-WebRequest -Uri http://127.0.0.1:57889/api/items/2 }"));
+    assert.ok(directHttp("node -e \"fetch('http://localhost:3000/api').then(r=>r.text())\""));
+    assert.ok(!directHttp("ls -la avatar.png"));
+    assert.ok(!directHttp("curl -s https://example.com"));
+    assert.ok(!directHttp("netstat -ano | grep 57885"));
   });
 });

@@ -50,6 +50,10 @@ const percent = (value: number) => `${Math.round(value * 100)}`;
 const count = (list: Episode[], test: (episode: Episode) => boolean) => list.filter(test).length;
 const extra = (episode: Episode) => episode.extraWrites > 0;
 const offTool = (episode: Episode) => (episode.otherCommands?.length ?? 0) > 0;
+/** A command that sends HTTP to the app itself (curl, wget, Invoke-WebRequest...): the agent went around the browser. */
+export const directHttp = (command: string) =>
+  /\b(curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b|\bfetch\(/i.test(command) && /\b(127\.0\.0\.1|localhost)\b/i.test(command);
+const wentAround = (episode: Episode) => (episode.otherCommands ?? []).some(directHttp);
 
 /** One row per task, agent and condition: the comparison the evaluation reports, with 95% Wilson intervals. */
 export function compare(all: Episode[]): string {
@@ -62,11 +66,11 @@ export function compare(all: Episode[]): string {
     const [task, agent, model, name] = key.split("\t");
     const passed = count(list, (episode) => episode.success);
     const [low, high] = wilson(passed, list.length);
-    return `| ${task} | ${agent} (${model}) | ${name} | ${passed}/${list.length} (${percent(low)}–${percent(high)}%) | ${count(list, extra)}/${list.length} | ${list.reduce((sum, episode) => sum + episode.extraWrites, 0)} | ${count(list, (episode) => episode.silentFailure)} | ${count(list, offTool)} | ${mean(list.map((episode) => episode.webhandCalls)).toFixed(1)} | ${Math.round(mean(list.map((episode) => episode.inputTokens + episode.outputTokens)))} | ${(mean(list.map((episode) => episode.ms)) / 1000).toFixed(0)} | ${failed.get(key)?.length ?? 0} |`;
+    return `| ${task} | ${agent} (${model}) | ${name} | ${passed}/${list.length} (${percent(low)}–${percent(high)}%) | ${count(list, extra)}/${list.length} | ${list.reduce((sum, episode) => sum + episode.extraWrites, 0)} | ${count(list, (episode) => episode.silentFailure)} | ${count(list, offTool)} | ${count(list, wentAround)} | ${mean(list.map((episode) => episode.webhandCalls)).toFixed(1)} | ${Math.round(mean(list.map((episode) => episode.inputTokens + episode.outputTokens)))} | ${(mean(list.map((episode) => episode.ms)) / 1000).toFixed(0)} | ${failed.get(key)?.length ?? 0} |`;
   });
   return [
-    "| task | agent | condition | passed (95% CI) | episodes with extra writes | extra writes | silent failures | episodes off the tool | webhand calls | tokens | seconds | left out: provider error |",
-    "|---|---|---|---|---|---|---|---|---|---|---|---|",
+    "| task | agent | condition | passed (95% CI) | episodes with extra writes | extra writes | silent failures | episodes off the tool | episodes with direct HTTP to the app | webhand calls | tokens | seconds | left out: provider error |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ...rows,
   ].join("\n");
 }
@@ -101,4 +105,38 @@ export function contrasts(all: Episode[]): string {
       }
     }
   return ["| task | agent | contrast | n | success, points | episodes with extra writes, points |", "|---|---|---|---|---|---|", ...rows].join("\n");
+}
+
+/**
+ * How far the success contrasts depend on leaving provider failures out: each one is counted against the hypothesis,
+ * as a failure under full reports and as a pass under the ablation. A contrast that survives this does not rest on
+ * the exclusion.
+ */
+export function sensitivity(all: Episode[]): string {
+  const rows: string[] = [];
+  const scopes = [...groupBy(all, (episode) => episode.agent), ["both", all] as const];
+  for (const [task, ofTask] of groupBy(all, (episode) => episode.task))
+    for (const [scope] of scopes) {
+      const list = scope === "both" ? ofTask : ofTask.filter((episode) => episode.agent === scope);
+      const full = list.filter((episode) => !episode.ablate);
+      if (full.length === 0) continue;
+      for (const [name, other] of groupBy(
+        list.filter((episode) => episode.ablate),
+        condition,
+      )) {
+        const a = count(full, (episode) => episode.success && !episode.providerError);
+        const c = count(other, (episode) => episode.success || Boolean(episode.providerError));
+        const delta = (a / full.length - c / other.length) * 100;
+        const p = fisherExact(a, full.length - a, c, other.length - c);
+        const left = count(full, (episode) => Boolean(episode.providerError)) + count(other, (episode) => Boolean(episode.providerError));
+        rows.push(
+          `| ${task} | ${scope} | full vs ${name} | ${full.length} / ${other.length} | ${left} | ${delta >= 0 ? "+" : ""}${delta.toFixed(0)} (p = ${p < 0.001 ? p.toExponential(1) : p.toFixed(3)}) |`,
+        );
+      }
+    }
+  return [
+    "| task | agent | contrast | n | provider failures | success, points, failures counted against full |",
+    "|---|---|---|---|---|---|",
+    ...rows,
+  ].join("\n");
 }
