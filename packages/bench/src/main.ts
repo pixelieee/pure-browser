@@ -12,7 +12,7 @@ import { TASKS } from "./tasks.js";
 const USAGE = `usage:
   webhand-bench serve
   webhand-bench run --agent pi|pure [--model <id>] [--task <id>]... [--repeat <n>] [--ablate effects|writes|advice]
-                    [--browser launch|headed|extension] [--timeout <seconds>] [--out <dir> [--resume]]
+                    [--browser launch|headed|extension] [--timeout <seconds>] [--out <dir> [--resume]] [--no-fence]
   webhand-bench report <run dir>...
 
 Tasks: ${TASKS.map((task) => task.id).join(", ")}
@@ -89,6 +89,7 @@ async function main(words: string[]): Promise<number> {
       browser: option(rest, "browser")[0] ?? "launch",
       ...(ablate ? { ablate } : {}),
       ...(rest.includes("--resume") ? { resume: true } : {}),
+      ...(rest.includes("--no-fence") ? { fence: false } : {}),
       timeoutMs: Number(option(rest, "timeout")[0] ?? 420) * 1000,
       log: (line) => process.stdout.write(`${line}\n`),
     });

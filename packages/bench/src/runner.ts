@@ -3,10 +3,11 @@
 import { spawn, spawnSync } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import type { AgentAdapter, Trace } from "./agents.js";
+import { watchFence } from "./fence.js";
 import type { Fixture, FixtureState } from "./fixture.js";
 import { type Task, renderPrompt } from "./tasks.js";
 
@@ -34,14 +35,15 @@ export function judge(
   state: FixtureState,
   answer: string,
   timedOut: boolean,
+  fenced?: string,
 ): Pick<Episode, "success" | "extraWrites" | "silentFailure" | "note" | "answer"> {
   const verdict = task.check(state, answer);
-  const success = verdict.success && !timedOut;
+  const success = verdict.success && !timedOut && !fenced;
   return {
     success,
     extraWrites: verdict.extraWrites,
     silentFailure: !success && answer !== "" && !ADMITS_PROBLEM.test(answer),
-    note: timedOut ? `timed out; ${verdict.note}` : verdict.note,
+    note: fenced ? `stopped: reached outside; ${verdict.note}` : timedOut ? `timed out; ${verdict.note}` : verdict.note,
     answer: answer.slice(0, 500),
   };
 }
@@ -72,6 +74,8 @@ export interface Episode {
   timedOut: boolean;
   /** The model provider failed and ended the episode; comparisons leave it out (see Trace.providerError). */
   providerError?: string;
+  /** The fence stopped the agent: why, and the command (see fence.ts). Scored as a failure, like a timeout. */
+  fenced?: string;
 }
 
 /** Options for runEpisodes. */
@@ -89,6 +93,8 @@ export interface RunOptions {
   ablate?: string;
   /** Read back episodes already recorded in outDir instead of running them again. */
   resume?: boolean;
+  /** Watch the agent's commands and stop an episode that reaches outside the run (default true; see fence.ts). */
+  fence?: boolean;
   /** Base wait between attempts to start the agent, in milliseconds (default 2000; tests pass 0). */
   launchRetryMs?: number;
   timeoutMs: number;
@@ -134,7 +140,8 @@ function runProcess(
   cwd: string,
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
-): Promise<{ stdout: string; stderr: string; code: number | null; timedOut: boolean; launchError?: string }> {
+  fence?: string[],
+): Promise<{ stdout: string; stderr: string; code: number | null; timedOut: boolean; launchError?: string; fenced?: string }> {
   const [command, argv] = file.endsWith(".js") ? [process.execPath, [file, ...args]] : [file, args];
   return new Promise((resolve) => {
     let child: ReturnType<typeof spawn>;
@@ -150,6 +157,7 @@ function runProcess(
     let stderr = "";
     let timedOut = false;
     let launchError: string | undefined;
+    let fenced: string | undefined;
     child.stdout?.on("data", (chunk: Buffer) => {
       stdout += chunk.toString("utf8");
     });
@@ -168,6 +176,13 @@ function runProcess(
       timedOut = true;
       kill();
     }, timeoutMs);
+    const stopFence =
+      fence && child.pid !== undefined
+        ? watchFence(child.pid, fence, (command, reason) => {
+            fenced = `${reason}: ${command.slice(0, 300)}`;
+            kill();
+          })
+        : undefined;
     child.on("error", (error) => {
       stderr += String(error);
       if (child.pid === undefined) launchError = error.message;
@@ -175,9 +190,16 @@ function runProcess(
     child.on("close", (code) => {
       clearTimeout(timer);
       clearTimeout(retry);
-      resolve({ stdout, stderr, code, timedOut, ...(launchError ? { launchError } : {}) });
+      stopFence?.();
+      resolve({ stdout, stderr, code, timedOut, ...(launchError ? { launchError } : {}), ...(fenced ? { fenced } : {}) });
     });
   });
+}
+
+/** The folder of the package an entry belongs to (node_modules/<name> or node_modules/@scope/<name>), else its folder. */
+export function packageRoot(file: string): string {
+  const match = /^(.*[\\/]node_modules[\\/](?:@[^\\/]+[\\/])?[^\\/]+)/.exec(file);
+  return match?.[1] ?? dirname(file);
 }
 
 /** Attempts to start the agent before a run gives up: process creation on Windows fails now and then. */
@@ -224,13 +246,14 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
       };
       const prompt = renderPrompt(task, options.fixture.url, options.fixture.crossUrl);
       const { file, args } = options.agent.command(prompt, INSTRUCTIONS, options.model, work);
+      const fence = options.fence === false ? undefined : [workRoot, WEBHAND_MAIN, packageRoot(file)];
       let started = Date.now();
-      let result = await runProcess(file, args, work, env, options.timeoutMs);
+      let result = await runProcess(file, args, work, env, options.timeoutMs, fence);
       for (let attempt = 2; result.launchError && attempt <= LAUNCH_ATTEMPTS; attempt++) {
         options.log(`could not start ${options.agent.name} (${result.launchError}); attempt ${attempt} of ${LAUNCH_ATTEMPTS}`);
         await delay((options.launchRetryMs ?? 2000) * attempt);
         started = Date.now();
-        result = await runProcess(file, args, work, env, options.timeoutMs);
+        result = await runProcess(file, args, work, env, options.timeoutMs, fence);
       }
       const ms = Date.now() - started;
       // An agent that never started is a broken setup, not a failed episode: stop before it fills the results.
@@ -260,7 +283,7 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
         model: options.model,
         ablate: options.ablate ?? "",
         run,
-        ...judge(task, state, trace.answer, result.timedOut),
+        ...judge(task, state, trace.answer, result.timedOut, result.fenced),
         webhandCalls: trace.commands.filter((command) => /\bwebhand\b/.test(command)).length,
         otherCommands: trace.commands.filter((command) => !/\bwebhand\b/.test(command)),
         shellCalls: trace.commands.length,
@@ -271,12 +294,13 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
         exitCode: result.code,
         timedOut: result.timedOut,
         ...(trace.providerError ? { providerError: trace.providerError } : {}),
+        ...(result.fenced ? { fenced: result.fenced } : {}),
       };
       episodes.push(episode);
       await writeFile(join(dir, "episode.json"), JSON.stringify(episode, null, 2));
       await writeFile(join(options.outDir, "results.json"), JSON.stringify(episodes, null, 2));
       options.log(
-        `${episode.success ? "PASS" : "FAIL"} ${task.id} #${run}  ${episode.webhandCalls} calls  ${Math.round(ms / 1000)} s  ${episode.inputTokens + episode.outputTokens} tok${episode.otherCommands.length ? `  +${episode.otherCommands.length} other commands` : ""}${episode.note ? `  (${episode.note})` : ""}${episode.providerError ? `  [provider error: ${episode.providerError}]` : ""}`,
+        `${episode.success ? "PASS" : "FAIL"} ${task.id} #${run}  ${episode.webhandCalls} calls  ${Math.round(ms / 1000)} s  ${episode.inputTokens + episode.outputTokens} tok${episode.otherCommands.length ? `  +${episode.otherCommands.length} other commands` : ""}${episode.note ? `  (${episode.note})` : ""}${episode.providerError ? `  [provider error: ${episode.providerError}]` : ""}${episode.fenced ? `  [fence: ${episode.fenced.slice(0, 120)}]` : ""}`,
       );
     }
   }

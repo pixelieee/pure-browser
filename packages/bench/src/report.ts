@@ -32,7 +32,7 @@ export async function rescore(runDir: string): Promise<Episode[]> {
     const next: Episode = {
       ...rest,
       ...cost,
-      ...judge(task, state, answer, episode.timedOut),
+      ...judge(task, state, answer, episode.timedOut, episode.fenced),
       ...(providerError ? { providerError } : {}),
     };
     rescored.push(next);
