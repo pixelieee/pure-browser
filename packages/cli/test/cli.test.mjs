@@ -267,6 +267,24 @@ describe("ablation", () => {
     assert.doesNotMatch(text, /write:/);
   });
 
+  test("advice ablation keeps the write and its status but not what to make of it", () => {
+    const gateway = {
+      ...error,
+      effects: {
+        ...error.effects,
+        writes: [{ method: "POST", url: "https://shop.test/api/orders", state: "finished", status: 504, requestId: "4" }],
+      },
+    };
+    assert.match(errorText(gateway), /-> 504; a gateway gave up, the server may still have applied it, check before retrying \[4\]/);
+    const text = withAblation("advice", () => errorText(gateway));
+    assert.match(text, /write: POST https:\/\/shop\.test\/api\/orders -> 504 \[4\]/);
+    assert.doesNotMatch(text, /gateway|applied it|check before/);
+    assert.match(
+      withAblation("advice", () => errorText(error)),
+      /-> no response yet \[4\]/,
+    );
+  });
+
   test("effects ablation leaves only the error line", () => {
     assert.equal(
       withAblation("effects", () => errorText(error)),

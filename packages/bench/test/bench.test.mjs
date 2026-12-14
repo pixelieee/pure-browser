@@ -272,6 +272,19 @@ describe("timeouts", () => {
   });
 });
 
+describe("command line", () => {
+  test("an unknown ablation is refused before anything runs", async () => {
+    const { execFile } = await import("node:child_process");
+    const { fileURLToPath } = await import("node:url");
+    const main = fileURLToPath(new URL("../dist/main.js", import.meta.url));
+    const result = await new Promise((done) =>
+      execFile(process.execPath, [main, "run", "--agent", "pi", "--ablate", "efects"], (error, stdout) => done({ code: error?.code ?? 0, stdout })),
+    );
+    assert.equal(result.code, 2);
+    assert.match(result.stdout, /unknown --ablate efects/);
+  });
+});
+
 describe("statistics", () => {
   test("Fisher's exact test matches known tables", () => {
     assert.ok(Math.abs(fisherExact(3, 1, 1, 3) - 0.4857) < 1e-4);

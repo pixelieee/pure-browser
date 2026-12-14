@@ -11,7 +11,7 @@ import { TASKS } from "./tasks.js";
 
 const USAGE = `usage:
   webhand-bench serve
-  webhand-bench run --agent pi|pure [--model <id>] [--task <id>]... [--repeat <n>] [--ablate effects|writes]
+  webhand-bench run --agent pi|pure [--model <id>] [--task <id>]... [--repeat <n>] [--ablate effects|writes|advice]
                     [--browser launch|headed|extension] [--timeout <seconds>] [--out <dir> [--resume]]
   webhand-bench report <run dir>...
 
@@ -60,12 +60,17 @@ async function main(words: string[]): Promise<number> {
     process.stdout.write(`unknown task in ${wanted.join(", ")}\n${USAGE}\n`);
     return 2;
   }
+  const ablate = option(rest, "ablate")[0];
+  const parts = ["effects", "writes", "advice"];
+  if (ablate !== undefined && !ablate.split(",").every((part) => parts.includes(part))) {
+    process.stdout.write(`unknown --ablate ${ablate}: use ${parts.join(", ")}, or several separated by commas\n${USAGE}\n`);
+    return 2;
+  }
   if (!process.env.ARK_API_KEY) {
     process.stdout.write("ARK_API_KEY is not set.\n");
     return 2;
   }
   const model = option(rest, "model")[0] ?? agent.model;
-  const ablate = option(rest, "ablate")[0];
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const outDir = resolve(
     option(rest, "out")[0] ?? join("runs", `${stamp}-${agent.name}-${model.replace(/[^\w.-]/g, "_")}${ablate ? `-no-${ablate}` : ""}`),

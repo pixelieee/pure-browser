@@ -11,8 +11,11 @@ export function formatPage(page: PageState): string {
   return `${page.pageId} ${JSON.stringify(page.title)} ${page.url} (epoch ${page.epoch})`;
 }
 
-/** The effect lines of a report or an error; empty when nothing happened. */
-export function formatEffects(effects: Effects | undefined): string[] {
+/**
+ * The effect lines of a report or an error; empty when nothing happened. Without advice, a write line states only
+ * what was observed (method, URL, status or no response), not what it may mean or what to do about it.
+ */
+export function formatEffects(effects: Effects | undefined, advice = true): string[] {
   if (!effects) return [];
   const lines: string[] = [];
   if (effects.navigation) {
@@ -22,10 +25,10 @@ export function formatEffects(effects: Effects | undefined): string[] {
   for (const write of effects.writes.slice(0, MAX_LIST)) {
     const status =
       write.state === "finished"
-        ? `${write.status ?? "?"}${AMBIGUOUS_STATUS.has(write.status ?? 0) ? "; a gateway gave up, the server may still have applied it, check before retrying" : ""}`
+        ? `${write.status ?? "?"}${advice && AMBIGUOUS_STATUS.has(write.status ?? 0) ? "; a gateway gave up, the server may still have applied it, check before retrying" : ""}`
         : write.state === "failed"
-          ? `no response (${write.error ?? "failed"}); the server may still have applied it, check before retrying`
-          : "no response yet; the server may be applying it";
+          ? `no response (${write.error ?? "failed"})${advice ? "; the server may still have applied it, check before retrying" : ""}`
+          : `no response yet${advice ? "; the server may be applying it" : ""}`;
     lines.push(`write: ${write.method} ${write.url} -> ${status} [${write.requestId}]`);
   }
   if (effects.writes.length > MAX_LIST) lines.push(`write: … ${effects.writes.length - MAX_LIST} more`);
@@ -35,9 +38,9 @@ export function formatEffects(effects: Effects | undefined): string[] {
 }
 
 /** A successful action. */
-export function formatReport(report: ActionReport, changes?: string[]): string {
+export function formatReport(report: ActionReport, changes?: string[], advice = true): string {
   const lines = [`ok · ${formatPage(report.page)} · ${report.settled ? "settled" : "still busy"} in ${report.ms} ms`];
-  lines.push(...formatEffects(report.effects));
+  lines.push(...formatEffects(report.effects, advice));
   if (report.result !== undefined) lines.push(`result: ${stringify(report.result)}`);
   if (changes) {
     if (changes.length === 0) lines.push("page changes: none visible");
@@ -64,10 +67,10 @@ const RETRY: Record<ErrorInfo["retrySafety"], string> = {
 };
 
 /** A failure: what happened, whether the page changed, and what to do next. With bare, only the first line. */
-export function formatError(error: ErrorInfo, bare = false): string {
+export function formatError(error: ErrorInfo, bare = false, advice = true): string {
   if (bare) return `error ${error.code}: ${error.message}`;
   const lines = [`error ${error.code}: ${error.message}`, `outcome: ${error.outcome} · ${RETRY[error.retrySafety]} · next: ${NEXT[error.recovery]}`];
-  lines.push(...formatEffects(error.effects));
+  lines.push(...formatEffects(error.effects, advice));
   return lines.join("\n");
 }
 
