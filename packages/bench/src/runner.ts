@@ -117,20 +117,21 @@ function killTree(pid: number): void {
   }
 }
 
-/** Runs one process to completion or timeout, collecting stdout. */
+/** Runs one process to completion or timeout, collecting stdout. `launchError` is set when it never started. */
 function runProcess(
   file: string,
   args: string[],
   cwd: string,
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
-): Promise<{ stdout: string; stderr: string; code: number | null; timedOut: boolean }> {
+): Promise<{ stdout: string; stderr: string; code: number | null; timedOut: boolean; launchError?: string }> {
   const [command, argv] = file.endsWith(".js") ? [process.execPath, [file, ...args]] : [file, args];
   return new Promise((resolve) => {
     const child = spawn(command, argv, { cwd, env, windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     let timedOut = false;
+    let launchError: string | undefined;
     child.stdout.on("data", (chunk: Buffer) => {
       stdout += chunk.toString("utf8");
     });
@@ -143,10 +144,11 @@ function runProcess(
     }, timeoutMs);
     child.on("error", (error) => {
       stderr += String(error);
+      if (child.pid === undefined) launchError = error.message;
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      resolve({ stdout, stderr, code, timedOut });
+      resolve({ stdout, stderr, code, timedOut, ...(launchError ? { launchError } : {}) });
     });
   });
 }
@@ -184,6 +186,14 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
       const started = Date.now();
       const result = await runProcess(file, args, work, env, options.timeoutMs);
       const ms = Date.now() - started;
+      // An agent that never started is a broken setup, not a failed episode: stop before it fills the results.
+      if (result.launchError) {
+        await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+        await rm(workRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined);
+        throw new Error(
+          `could not start ${options.agent.name} (${file}): ${result.launchError}. Set WEBHAND_BENCH_${options.agent.name.toUpperCase()} to its executable or .js entry.`,
+        );
+      }
       spawnSync(process.execPath, [WEBHAND_MAIN, "stop"], { env, stdio: "ignore", windowsHide: true });
       await copyFile(join(home, `daemon-${session}.log`), join(dir, "daemon.log")).catch(() => undefined);
       await writeFile(join(dir, "transcript.jsonl"), result.stdout);

@@ -1,7 +1,10 @@
 // The scoring and the agent transcript parsers, without agents or models.
 import assert from "node:assert/strict";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, test } from "node:test";
-import { TASKS, pi, pure, summarize } from "../dist/index.js";
+import { TASKS, pi, pure, runEpisodes, summarize } from "../dist/index.js";
 
 const empty = () => ({ logins: [], orders: [], settings: [], deleted: [], frameMessages: [], uploads: [] });
 const task = (id) => TASKS.find((candidate) => candidate.id === id);
@@ -102,5 +105,37 @@ describe("transcripts", () => {
     const text = summarize([episode, { ...episode, success: false }]);
     assert.match(text, /1\/2 passed/);
     assert.match(text, /\| login \| 1\/2 \| 0 \| 0 \| 4.0 \| 12 \| 3 \|/);
+  });
+
+  test("an agent that cannot be started stops the run instead of recording failures", async () => {
+    const outDir = await mkdtemp(join(tmpdir(), "wh-bench-test-"));
+    const agent = {
+      name: "ghost",
+      model: "m",
+      command: () => ({ file: join(outDir, "no-such-agent-executable"), args: [] }),
+      parse: () => ({ answer: "", commands: [], turns: 0, inputTokens: 0, outputTokens: 0 }),
+    };
+    const fixture = { url: "http://127.0.0.1:1", crossUrl: "http://localhost:1", state: empty(), reset() {} };
+    const lines = [];
+    try {
+      await assert.rejects(
+        runEpisodes({
+          agent,
+          model: "m",
+          tasks: [task("login")],
+          repeat: 3,
+          outDir,
+          fixture,
+          browser: "launch",
+          timeoutMs: 5000,
+          log: (line) => lines.push(line),
+        }),
+        /could not start ghost .*WEBHAND_BENCH_GHOST/,
+      );
+      assert.deepEqual(lines, []);
+      assert.deepEqual(await readdir(outDir), []);
+    } finally {
+      await rm(outDir, { recursive: true, force: true });
+    }
   });
 });
