@@ -84,6 +84,25 @@ stop duplicating because they see the write and its status or because they are t
 - Anything between, or a split between the agents: reported as such, no claim.
 - Provider failures: as above.
 
+### Secondary: matched instructions (fixed 2026-12-15, before any of these episodes ran)
+
+Every condition gets the full-report instructions, which promise `write:` lines. In the main runs, ablated agents
+noticed the missing lines (pure: about half of its ablated episodes mention them) and some read their absence as
+"nothing was written", then deleted or ordered again. So the main contrast measures two things: missing information,
+and instructions that no longer describe the tool. `--instructions matched` describes what each ablation shows,
+with the general rule "Do not repeat an action that may have changed data on the server unless you know it
+failed" in place of the write-line rule. That rule nudges toward checking, so it works against our hypothesis.
+
+- Tasks: `shop-order-lost-response` and `delete-item`, the two where the main runs show an ablation effect.
+  Conditions `ablate writes` and `ablate effects` with matched instructions, plus a fresh `full` on the same
+  build. n = 30 per cell, both agents.
+- **Information, not wording**: on lost-response, `full` beats each matched ablation by at least 30 points in
+  success on both agents. Then the main result does not rest on the instruction mismatch.
+- **Wording**: a matched ablation within 10 points of `full`. Then the paper reports the main contrast as an
+  upper bound and says the mismatch carried it.
+- delete-item is read the same way, with the main-run effect (pure only) as the thing being tested.
+- Provider failures: as above. All episodes run inside the fence (`--no-fence` not used).
+
 ## Results
 
 ### 2026-12-14: the lost response (preliminary, n = 8 per cell)
