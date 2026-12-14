@@ -73,20 +73,30 @@ describe("transcripts", () => {
     });
   });
 
-  test("pure: tool calls and the done event", () => {
-    const stdout = [
+  test("pure: tool calls, usage per model response, and the done event", () => {
+    const response = (input, output, cached) => ({
+      event: { type: "model_response", message: { usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: cached } } },
+    });
+    const events = [
+      response(400, 20, 0),
       { seq: 1, event: { type: "tool_call", name: "shell", input: { command: "webhand snapshot" } } },
-      { seq: 2, event: { type: "done", result: "Revenue: $4,210", turns: 3, usage: { inputTokens: 900, outputTokens: 40, cacheReadTokens: 100 } } },
-    ]
-      .map((event) => JSON.stringify(event))
-      .join("\n");
-    assert.deepEqual(pure.parse(stdout), {
+      response(500, 20, 100),
+    ];
+    const done = {
+      seq: 2,
+      event: { type: "done", result: "Revenue: $4,210", turns: 2, usage: { inputTokens: 900, outputTokens: 40, cacheReadTokens: 100 } },
+    };
+    const join = (list) => list.map((event) => JSON.stringify(event)).join("\n");
+    assert.deepEqual(pure.parse(join([...events, done])), {
       answer: "Revenue: $4,210",
       commands: ["webhand snapshot"],
-      turns: 3,
+      turns: 2,
       inputTokens: 1000,
       outputTokens: 40,
     });
+    // Without done, as when the provider stalls, the cost so far still counts.
+    const stalled = pure.parse(join([...events, { type: "error", message: "ark: the stream stalled" }]));
+    assert.deepEqual([stalled.answer, stalled.inputTokens, stalled.outputTokens, stalled.providerError], ["", 1000, 40, "ark: the stream stalled"]);
   });
 
   test("provider failures are recognized in both agents, and a recovered one is not", () => {

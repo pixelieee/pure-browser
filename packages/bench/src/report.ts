@@ -20,13 +20,21 @@ export async function rescore(runDir: string): Promise<Episode[]> {
     const state = JSON.parse(await readFile(join(dir, "server-state.json"), "utf8")) as FixtureState;
     let answer = "";
     let providerError: string | undefined;
+    let cost: Pick<Episode, "turns" | "inputTokens" | "outputTokens"> | undefined;
     try {
-      ({ answer, providerError } = agent.parse(await readFile(join(dir, "transcript.jsonl"), "utf8")));
+      const trace = agent.parse(await readFile(join(dir, "transcript.jsonl"), "utf8"));
+      ({ answer, providerError } = trace);
+      cost = { turns: trace.turns, inputTokens: trace.inputTokens, outputTokens: trace.outputTokens };
     } catch {
       // An unreadable transcript has no answer, as when the run recorded it.
     }
     const { providerError: _, ...rest } = episode;
-    const next: Episode = { ...rest, ...judge(task, state, answer, episode.timedOut), ...(providerError ? { providerError } : {}) };
+    const next: Episode = {
+      ...rest,
+      ...cost,
+      ...judge(task, state, answer, episode.timedOut),
+      ...(providerError ? { providerError } : {}),
+    };
     rescored.push(next);
     await writeFile(join(dir, "episode.json"), JSON.stringify(next, null, 2));
   }

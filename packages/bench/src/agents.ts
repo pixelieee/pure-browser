@@ -141,16 +141,24 @@ export const pure: AgentAdapter = {
       // pure ends with a top-level error record when the provider fails, and with a done event otherwise.
       if (record.type === "error" && typeof record.message === "string") trace.providerError = record.message;
       const event = record.event as
-        | { type?: string; input?: { command?: string }; result?: string; turns?: number; usage?: Record<string, number> }
+        | {
+            type?: string;
+            input?: { command?: string };
+            result?: string;
+            message?: { usage?: Record<string, number> };
+          }
         | undefined;
       if (!event) continue;
       if (event.type === "tool_call" && event.input?.command) trace.commands.push(event.input.command);
-      if (event.type === "done") {
-        trace.answer = event.result ?? "";
-        trace.turns = event.turns ?? 0;
-        trace.inputTokens = (event.usage?.inputTokens ?? 0) + (event.usage?.cacheReadTokens ?? 0);
-        trace.outputTokens = event.usage?.outputTokens ?? 0;
+      // Usage is counted per model response, so an episode that never reaches done (a provider failure, a
+      // timeout) still has its cost; for one that does, the sums equal done's totals.
+      if (event.type === "model_response") {
+        const usage = event.message?.usage ?? {};
+        trace.turns++;
+        trace.inputTokens += (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
+        trace.outputTokens += usage.output_tokens ?? 0;
       }
+      if (event.type === "done") trace.answer = event.result ?? "";
     }
     return trace;
   },
