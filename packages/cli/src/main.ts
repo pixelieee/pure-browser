@@ -6,9 +6,8 @@ import { fileURLToPath } from "node:url";
 import { WebhandError, parseBrowserTarget, toErrorInfo } from "@webhand/driver";
 import { parseArgv, usage } from "./args.js";
 import { type ClientOptions, ensureDaemon, runRemote, stopDaemon } from "./client.js";
-import { COMMANDS, effectsAblated, findCommand } from "./commands.js";
+import { COMMANDS, errorText, findCommand } from "./commands.js";
 import { runDaemon } from "./daemon.js";
-import { formatError } from "./format.js";
 import { serveMcp } from "./mcp.js";
 import { checkSessionName, webhandHome } from "./paths.js";
 
@@ -149,7 +148,7 @@ async function main(argv: string[]): Promise<number> {
       } else if (result.ok) {
         process.stdout.write(`${result.output.text}\n`);
       } else {
-        process.stdout.write(`${formatError(result.error, effectsAblated())}\n`);
+        process.stdout.write(`${errorText(result.error)}\n`);
       }
       return result.ok ? EXIT.ok : EXIT.failed;
     }
@@ -163,7 +162,7 @@ main(process.argv.slice(2)).then(
   (error: unknown) => {
     const info = toErrorInfo(error);
     const usageError = error instanceof WebhandError && error.code === "INVALID_INPUT";
-    process.stdout.write(`${formatError(info, effectsAblated())}\n`);
+    process.stdout.write(`${errorText(info)}\n`);
     process.exitCode = usageError ? EXIT.usage : info.code === "NOT_CONNECTED" ? EXIT.unavailable : EXIT.failed;
   },
 );

@@ -6,7 +6,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { COMMANDS, findCommand, formatEffects, formatError, formatReport, jsonSchema, parseArgv, runDaemon, usage } from "../dist/index.js";
+import {
+  COMMANDS,
+  ablated,
+  errorText,
+  findCommand,
+  formatEffects,
+  formatError,
+  formatReport,
+  jsonSchema,
+  parseArgv,
+  runDaemon,
+  usage,
+} from "../dist/index.js";
 
 describe("arguments", () => {
   const fill = findCommand("fill").params;
@@ -221,5 +233,44 @@ describe("daemon start", () => {
       await new Promise((resolve) => spawn(process.execPath, [main, "stop"], { env, stdio: "ignore" }).on("close", resolve));
       await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
+  });
+});
+
+describe("ablation", () => {
+  const error = {
+    code: "INPUT_LOST",
+    message: "Input was dispatched, then the connection ended.",
+    outcome: "unknown",
+    retrySafety: "verify_first",
+    recovery: "inspect",
+    effects: { opened: [], writes: [{ method: "POST", url: "https://shop.test/api/orders", state: "pending", requestId: "4" }], reads: 0 },
+  };
+  const withAblation = (value, run) => {
+    const before = process.env.WEBHAND_ABLATE;
+    process.env.WEBHAND_ABLATE = value;
+    try {
+      return run();
+    } finally {
+      if (before === undefined) delete process.env.WEBHAND_ABLATE;
+      else process.env.WEBHAND_ABLATE = before;
+    }
+  };
+
+  test("parts are listed by name, comma separated", () => {
+    assert.equal(ablated("writes", { WEBHAND_ABLATE: "effects,writes" }), true);
+    assert.equal(ablated("effects", { WEBHAND_ABLATE: "" }), false);
+  });
+
+  test("writes ablation keeps the outcome and drops only the writes", () => {
+    const text = withAblation("writes", () => errorText(error));
+    assert.match(text, /outcome: unknown/);
+    assert.doesNotMatch(text, /write:/);
+  });
+
+  test("effects ablation leaves only the error line", () => {
+    assert.equal(
+      withAblation("effects", () => errorText(error)),
+      "error INPUT_LOST: Input was dispatched, then the connection ended.",
+    );
   });
 });

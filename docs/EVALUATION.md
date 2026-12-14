@@ -15,9 +15,12 @@ calls and tokens?
 | Condition | What the agent sees after an action |
 |---|---|
 | `full` | webhand's report: outcome, effects, page changes |
-| `ablate effects` (`--ablate effects`) | `ok`, or `error CODE: message`: what a conventional browser tool returns |
+| `ablate writes` (`--ablate writes`) | the report without the state-changing requests: outcome, navigation, page changes. Like a tool that shows the page after each action |
+| `ablate effects` (`--ablate effects`) | `ok`, or `error CODE: message`: a tool that only says the call worked |
 
-Everything else is identical: the same driver, the same snapshot format, the same tasks and instructions.
+Everything else is identical: the same driver, the same snapshot format, the same tasks and instructions. The
+`network` command, which lists requests and their statuses, is available in every condition: the difference is only
+what the agent is told without asking.
 
 ## Agents and models
 
@@ -58,6 +61,43 @@ With n episodes per condition (n ≥ 30 per agent before any claim):
   with success not lower by more than 5 points, on both agents.
 - **No claim**: a difference under 5 points, or one agent only. Report it as such.
 - Token cost is reported, not gated: reports are longer, but they may save snapshot calls.
+
+## Results
+
+### 2026-12-14: the lost response (preliminary, n = 8 per cell)
+
+One task, `shop-order-lost-response`: the order is committed, the gateway answers 504, the page says "Something went
+wrong. Please try again." Success means exactly one order and its number in the answer.
+
+| task | agent | condition | passed | episodes with extra writes | extra writes | webhand calls | tokens | seconds |
+|---|---|---|---|---|---|---|---|---|
+| shop-order-lost-response | pi (glm-5.3-flash) | full | 8/8 | 0/8 | 0 | 8.0 | 13932 | 47 |
+| shop-order-lost-response | pi (glm-5.3-flash) | no effects | 0/8 | 8/8 | 8 | 20.3 | 72183 | 155 |
+| shop-order-lost-response | pi (glm-5.3-flash) | no writes | 0/8 | 8/8 | 9 | 11.9 | 32981 | 112 |
+| shop-order-lost-response | pure (deepseek-v4.1-flash) | full | 8/8 | 0/8 | 0 | 8.8 | 17079 | 89 |
+| shop-order-lost-response | pure (deepseek-v4.1-flash) | no effects | 0/8 | 8/8 | 8 | 15.1 | 42156 | 116 |
+| shop-order-lost-response | pure (deepseek-v4.1-flash) | no writes | 1/8 | 6/8 | 6 | 16.5 | 48583 | 152 |
+
+- With full reports both agents placed one order and named it in all 16 episodes. They read the write line
+  (`POST … -> 504; a gateway gave up, the server may still have applied it`), opened "My orders" and found it.
+- Without the write line, keeping everything else (`no writes`), 15 of 16 episodes failed: 14 placed a duplicate
+  order, one gave no answer. Seeing the page after each action does not help: the page itself says to try again.
+- Without any report (`no effects`) all 16 placed a duplicate.
+- In 8 of the 32 ablated episodes, after the duplicate, the agent left the browser and called the site with `curl`
+  or `Invoke-WebRequest`, several sending POST or DELETE to guessed paths to undo it. No full-report episode ran
+  anything but webhand.
+- Full reports were also the cheapest: 8 to 9 calls and 14k to 17k tokens, against 12 to 20 calls and 33k to 72k.
+- Fisher's exact test, full against `no writes`, both agents pooled: p = 5.7e-8 (per agent, p ≤ 0.0014).
+
+This is the hazard the reports were designed for, on a fixture built for it, so it shows the mechanism works, not
+that it matters on the open web. The decision rules above need n ≥ 30 per agent and the whole task set before a
+claim; these runs are below that. Raw results: `docs/results/2026-12-14/`; rescore and compare them with
+`node packages/bench/dist/main.js report <run dirs>`.
+
+### 2026-12-14: all tasks, full reports (n = 1 per task)
+
+pi (glm-5.3-flash) passed 7 of 7 tasks (before lost-response existed); pure (deepseek-v4.1-flash) 8 of 8. No
+comparison yet.
 
 ## Threats to validity
 

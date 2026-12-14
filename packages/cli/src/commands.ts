@@ -1,10 +1,10 @@
 // The command registry: every webhand command, declared once. The CLI, the daemon and the MCP server all run these.
 import { writeFile } from "node:fs/promises";
 import { resolve as resolvePath } from "node:path";
-import type { ActionReport } from "@webhand/protocol";
+import type { ActionReport, ErrorInfo } from "@webhand/protocol";
 import { type Page, WebhandError, actions, observe } from "@webhand/driver";
 import type { Args, Param } from "./args.js";
-import { formatPage, formatReport } from "./format.js";
+import { formatError, formatPage, formatReport } from "./format.js";
 import type { Session } from "./session.js";
 
 /** What a command returns: text for a model, data for --json, and an optional image. */
@@ -46,11 +46,31 @@ const str = (args: Args, name: string) => args[name] as string | undefined;
 const num = (args: Args, name: string) => args[name] as number | undefined;
 
 /**
- * True when WEBHAND_ABLATE lists "effects": actions then answer a bare "ok", like a tool without outcome reports.
- * Only for evaluation (packages/bench), to measure what the reports are worth.
+ * Parts of the reports turned off through WEBHAND_ABLATE, only for evaluation (packages/bench):
+ * - "effects": actions answer a bare "ok", like a tool without outcome reports;
+ * - "writes": reports keep everything but the state-changing requests, like a tool that shows the page after each
+ *   action but not what was sent.
+ * The `network` command stays available either way.
  */
+export function ablated(part: "effects" | "writes", env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env.WEBHAND_ABLATE ?? "").split(",").includes(part);
+}
+
+/** True when actions answer a bare "ok" (see ablated). */
 export function effectsAblated(env: NodeJS.ProcessEnv = process.env): boolean {
-  return (env.WEBHAND_ABLATE ?? "").split(",").includes("effects");
+  return ablated("effects", env);
+}
+
+/** An error as an agent sees it, with the ablations applied. */
+export function errorText(error: ErrorInfo): string {
+  if (effectsAblated()) return formatError(error, true);
+  const effects = error.effects && ablated("writes") ? { ...error.effects, writes: [] } : error.effects;
+  return formatError(effects ? { ...error, effects } : error);
+}
+
+/** The report as an agent sees it: without writes when they are ablated. */
+function shown(report: ActionReport): ActionReport {
+  return ablated("writes") ? { ...report, effects: { ...report.effects, writes: [] } } : report;
 }
 
 /** Runs an action and appends the visible page changes since the last snapshot, when the document is the same. */
@@ -63,7 +83,7 @@ async function reportAction(page: Page, args: Args, run: () => Promise<ActionRep
     changes = after?.changes?.slice(0, 60);
     if (after?.changes && after.changes.length > 60) changes?.push(`… ${after.changes.length - 60} more changed lines (take a snapshot)`);
   }
-  return { text: formatReport(report, changes), data: changes ? { ...report, changes } : report };
+  return { text: formatReport(shown(report), changes), data: changes ? { ...shown(report), changes } : shown(report) };
 }
 
 function actOptions(args: Args): { settleMs?: number } {
@@ -99,7 +119,7 @@ export const COMMANDS: Command[] = [
       const page = args.new || browser.list().length === 0 ? await browser.newPage() : browser.page(str(args, "page"));
       const report = await actions.navigate(page, str(args, "url") as string, actOptions(args));
       if (effectsAblated()) return { text: "ok", data: report };
-      return { text: `${formatReport(report)}\nnext: snapshot to see the page`, data: report };
+      return { text: `${formatReport(shown(report))}\nnext: snapshot to see the page`, data: shown(report) };
     },
   },
   action("back", "Go back in history.", [], (page, args) => actions.history(page, "back", actOptions(args))),

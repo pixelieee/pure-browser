@@ -16,6 +16,15 @@ describe("task checks", () => {
     assert.equal(twice.extraWrites, 1);
   });
 
+  test("the order number must stand alone, and duplicates are reported before the answer", () => {
+    const state = { ...empty(), orders: [{ id: 1, product: "Blue mug", quantity: 2, note: "Happy birthday" }] };
+    assert.equal(task("shop-order-lost-response").check(state, "Order #1").success, true);
+    assert.equal(task("shop-order-lost-response").check(state, "Placed 2 mugs, order 11").success, false);
+    assert.match(task("shop-order-lost-response").check(state, "").note, /no answer/);
+    state.orders.push({ ...state.orders[0], id: 2 });
+    assert.equal(task("shop-order-lost-response").check(state, "").note, "2 orders placed");
+  });
+
   test("an answer that claims success without the server agreeing fails", () => {
     assert.equal(task("shop-order").check(empty(), "Order #1 placed").success, false);
     assert.equal(task("delete-item").check(empty(), "Deleted Item 2").success, false);

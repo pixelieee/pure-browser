@@ -4,8 +4,7 @@ import { createInterface } from "node:readline";
 import { toErrorInfo } from "@webhand/driver";
 import { jsonSchema } from "./args.js";
 import { type ClientOptions, ensureDaemon, runRemote } from "./client.js";
-import { COMMANDS, effectsAblated } from "./commands.js";
-import { formatError } from "./format.js";
+import { COMMANDS, errorText } from "./commands.js";
 
 interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -56,12 +55,12 @@ export async function serveMcp(options: ClientOptions, version: string): Promise
         if (!COMMANDS.some((command) => command.name === name)) return fail(id, -32602, `Unknown tool ${name}`);
         try {
           const result = await runRemote(await ensureDaemon(options), name, args);
-          if (!result.ok) return reply(id, { content: [{ type: "text", text: formatError(result.error, effectsAblated()) }], isError: true });
+          if (!result.ok) return reply(id, { content: [{ type: "text", text: errorText(result.error) }], isError: true });
           const content: unknown[] = [{ type: "text", text: result.output.text }];
           if (result.output.image) content.push({ type: "image", data: result.output.image.data, mimeType: result.output.image.mime });
           return reply(id, { content });
         } catch (error) {
-          return reply(id, { content: [{ type: "text", text: formatError(toErrorInfo(error), effectsAblated()) }], isError: true });
+          return reply(id, { content: [{ type: "text", text: errorText(toErrorInfo(error)) }], isError: true });
         }
       }
       default:

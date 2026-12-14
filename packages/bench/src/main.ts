@@ -1,16 +1,19 @@
 #!/usr/bin/env node
-// webhand-bench: `serve` runs the fixture site; `run` runs the tasks with an agent and prints a summary.
+// webhand-bench: `serve` runs the fixture site; `run` runs the tasks with an agent and prints a summary;
+// `report` rescores finished runs with the current checks and compares their conditions.
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { AGENTS } from "./agents.js";
 import { startFixture } from "./fixture.js";
+import { compare, rescore } from "./report.js";
 import { runEpisodes, summarize } from "./runner.js";
 import { TASKS } from "./tasks.js";
 
 const USAGE = `usage:
   webhand-bench serve
-  webhand-bench run --agent pi|pure [--model <id>] [--task <id>]... [--repeat <n>] [--ablate effects]
+  webhand-bench run --agent pi|pure [--model <id>] [--task <id>]... [--repeat <n>] [--ablate effects|writes]
                     [--browser launch|headed|extension] [--timeout <seconds>] [--out <dir>]
+  webhand-bench report <run dir>...
 
 Tasks: ${TASKS.map((task) => task.id).join(", ")}
 Agents run models on Volcengine Ark (ARK_API_KEY). WEBHAND_BENCH_PI / WEBHAND_BENCH_PURE point at the agent
@@ -30,6 +33,16 @@ async function main(words: string[]): Promise<number> {
     process.stdout.write(`fixture: ${fixture.url}  (cross-site frames: ${fixture.crossUrl}); state at ${fixture.url}/api/state\n`);
     await new Promise<void>((done) => process.once("SIGINT", () => done()));
     await fixture.close();
+    return 0;
+  }
+  if (command === "report") {
+    if (rest.length === 0) {
+      process.stdout.write(`${USAGE}\n`);
+      return 2;
+    }
+    const episodes = [];
+    for (const dir of rest) episodes.push(...(await rescore(resolve(dir))));
+    process.stdout.write(`${compare(episodes)}\n`);
     return 0;
   }
   if (command !== "run") {

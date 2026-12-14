@@ -92,7 +92,13 @@ real agents). Read [ARCHITECTURE.md](ARCHITECTURE.md) for the outcome contract a
 ## Evaluation
 
 `packages/bench` runs real agents (pi, pure) on a fixture site whose server records every write, so tasks are
-scored on what happened. See [packages/bench/README.md](packages/bench/README.md).
+scored on what happened. See [packages/bench/README.md](packages/bench/README.md) and
+[docs/EVALUATION.md](docs/EVALUATION.md).
+
+First result, on the hazard webhand is built for: an order is committed, the gateway answers 504, the page says
+"try again". Over 16 episodes with two agents and two models, full reports gave 16 correct single orders. With
+the same tool minus the write line, 14 of 16 episodes placed a duplicate order. Preliminary (n = 8 per agent and
+condition, one task); the method and its limits are in the evaluation document.
 
 ## Status
 

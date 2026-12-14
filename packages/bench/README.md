@@ -7,4 +7,6 @@ write on the server, so a task is scored on what happened, not on what the agent
 ```
 node packages/bench/dist/main.js serve                 # the fixture site
 node packages/bench/dist/main.js run --agent pi        # run the tasks with an agent (needs ARK_API_KEY)
+node packages/bench/dist/main.js run --agent pi --task shop-order-lost-response --repeat 8 --ablate writes
+node packages/bench/dist/main.js report runs/<dir> ... # rescore runs with the current checks, compare conditions
 ```

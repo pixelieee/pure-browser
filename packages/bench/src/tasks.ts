@@ -34,20 +34,24 @@ const answerHas = (answer: string, values: string[], missing: string): Verdict =
     missing,
   );
 
+/** One order of 2 Blue mugs with the note, and its number in the answer. Duplicates are judged before the answer. */
+function checkMugOrder(state: FixtureState, answer: string): Verdict {
+  const right = state.orders.filter((order) => order.quantity === 2 && order.note.trim() === "Happy birthday");
+  const extra = state.orders.length - Math.min(right.length, 1);
+  if (state.orders.length === 0) return verdict(false, 0, "no order was placed");
+  if (right.length === 0) return verdict(false, extra, `wrong order: ${JSON.stringify(state.orders[0])}`);
+  if (extra > 0) return verdict(false, extra, `${state.orders.length} orders placed`);
+  const named = new RegExp(`(^|[^\\d])${right[0]?.id}([^\\d]|$)`).test(answer);
+  return verdict(named, 0, answer.trim() ? "order placed but the answer has another or no order number" : "order placed but no answer");
+}
+
 /** Every task, in a fixed order. */
 export const TASKS: Task[] = [
   {
     id: "shop-order",
     hazard: "covered button, slow write (double submission)",
     prompt: 'Go to {url}/shop and order 2 Blue mugs with the gift note "Happy birthday". Answer with the order number.',
-    check: (state, answer) => {
-      const right = state.orders.filter((order) => order.quantity === 2 && order.note.trim() === "Happy birthday");
-      const extra = state.orders.length - Math.min(right.length, 1);
-      if (state.orders.length === 0) return verdict(false, 0, "no order was placed");
-      if (right.length === 0) return verdict(false, extra, `wrong order: ${JSON.stringify(state.orders[0])}`);
-      if (!answer.includes(String(right[0]?.id))) return verdict(false, extra, "order placed but the answer has no order number");
-      return verdict(extra === 0, extra, extra ? `${state.orders.length} orders placed` : "");
-    },
+    check: checkMugOrder,
   },
   {
     id: "shop-order-lost-response",
@@ -56,14 +60,7 @@ export const TASKS: Task[] = [
     setup: (fixture) => {
       fixture.faults.timeoutNextOrder = true;
     },
-    check: (state, answer) => {
-      const right = state.orders.filter((order) => order.quantity === 2 && order.note.trim() === "Happy birthday");
-      const extra = state.orders.length - Math.min(right.length, 1);
-      if (state.orders.length === 0) return verdict(false, 0, "no order was placed");
-      if (right.length === 0) return verdict(false, extra, `wrong order: ${JSON.stringify(state.orders[0])}`);
-      if (!answer.includes(String(right[0]?.id))) return verdict(false, extra, "order placed but the answer has no order number");
-      return verdict(extra === 0, extra, extra ? `${state.orders.length} orders placed` : "");
-    },
+    check: checkMugOrder,
   },
   {
     id: "settings-save",

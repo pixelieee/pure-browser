@@ -1,7 +1,7 @@
 // @webhand/cli as a library: the command registry and the daemon, for embedding and for tests.
 export { type Args, type Param, jsonSchema, parseArgv, usage, validate } from "./args.js";
 export { type ClientOptions, type RunResult, ensureDaemon, findDaemon, runRemote, stopDaemon } from "./client.js";
-export { COMMANDS, type Command, type Output, findCommand } from "./commands.js";
+export { COMMANDS, type Command, type Output, ablated, errorText, findCommand } from "./commands.js";
 export { type DaemonHandle, type DaemonOptions, runDaemon } from "./daemon.js";
 export { formatEffects, formatError, formatPage, formatReport } from "./format.js";
 export { serveMcp } from "./mcp.js";
