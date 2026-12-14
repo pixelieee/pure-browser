@@ -67,6 +67,23 @@ With n episodes per condition (n ≥ 30 per agent before any claim):
   and counts it per cell, and the cell is topped up with new episodes of the same task to reach n. Timeouts of the
   whole episode (420 s) stay in as failures.
 
+### Secondary: facts or advice (fixed 2026-12-15, before any of these episodes ran)
+
+A write line with an ambiguous status carries a hint: `POST /api/orders -> 504; a gateway gave up, the server may
+still have applied it, check before retrying`. Dropping the whole line (`ablate writes`) cannot say whether agents
+stop duplicating because they see the write and its status or because they are told to check. A third ablation,
+`ablate advice`, keeps method, URL and status and drops the hint.
+
+- Task: `shop-order-lost-response` only, the one where the hint applies. n = 30 per agent, with a fresh `full` run
+  of 30 per agent on the same build as the control, since the build differs from the main runs (it adds the
+  ablation and a change to file inputs that this task's page does not have).
+- **Facts suffice**: `ablate advice` within 10 points of `full` in success and in episodes with extra writes, on
+  both agents.
+- **Advice carries it**: `ablate advice` at least 30 points below `full` in success on both agents. Then the
+  status alone is not enough for these models, and the paper says so.
+- Anything between, or a split between the agents: reported as such, no claim.
+- Provider failures: as above.
+
 ## Results
 
 ### 2026-12-14: the lost response (preliminary, n = 8 per cell)
