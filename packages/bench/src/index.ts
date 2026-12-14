@@ -3,4 +3,5 @@ export { AGENTS, type AgentAdapter, type Trace, pi, pure } from "./agents.js";
 export { type Fixture, type FixtureState, startFixture } from "./fixture.js";
 export { type Episode, INSTRUCTIONS, type RunOptions, WEBHAND_MAIN, runEpisodes, summarize } from "./runner.js";
 export { TASKS, type Task, type Verdict, renderPrompt } from "./tasks.js";
-export { compare, rescore } from "./report.js";
+export { compare, contrasts, rescore } from "./report.js";
+export { fisherExact, wilson } from "./stats.js";

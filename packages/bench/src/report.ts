@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { AGENTS } from "./agents.js";
 import type { FixtureState } from "./fixture.js";
 import { type Episode, judge, summarize } from "./runner.js";
+import { fisherExact, wilson } from "./stats.js";
 import { TASKS } from "./tasks.js";
 
 /** Re-judges every episode of a run directory with the current checks; rewrites results.json and summary.md. */
@@ -32,25 +33,64 @@ export async function rescore(runDir: string): Promise<Episode[]> {
   return rescored;
 }
 
-/** One row per task, agent and condition: the comparison the evaluation reports. */
-export function compare(episodes: Episode[]): string {
+function condition(episode: Episode): string {
+  return episode.ablate ? `no ${episode.ablate}` : "full";
+}
+
+function groupBy(episodes: Episode[], key: (episode: Episode) => string): Map<string, Episode[]> {
   const groups = new Map<string, Episode[]>();
-  for (const episode of episodes) {
-    const key = [episode.task, episode.agent, episode.model, episode.ablate ? `no ${episode.ablate}` : "full"].join("\t");
-    groups.set(key, [...(groups.get(key) ?? []), episode]);
-  }
-  const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
-  const rows = [...groups]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, list]) => {
-      const [task, agent, model, condition] = key.split("\t");
-      const passed = list.filter((episode) => episode.success).length;
-      const duplicated = list.filter((episode) => episode.extraWrites > 0).length;
-      return `| ${task} | ${agent} (${model}) | ${condition} | ${passed}/${list.length} | ${duplicated}/${list.length} | ${list.reduce((sum, episode) => sum + episode.extraWrites, 0)} | ${mean(list.map((episode) => episode.webhandCalls)).toFixed(1)} | ${Math.round(mean(list.map((episode) => episode.inputTokens + episode.outputTokens)))} | ${(mean(list.map((episode) => episode.ms)) / 1000).toFixed(0)} |`;
-    });
+  for (const episode of episodes) groups.set(key(episode), [...(groups.get(key(episode)) ?? []), episode]);
+  return new Map([...groups].sort(([a], [b]) => a.localeCompare(b)));
+}
+
+const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+const percent = (value: number) => `${Math.round(value * 100)}`;
+const count = (list: Episode[], test: (episode: Episode) => boolean) => list.filter(test).length;
+const extra = (episode: Episode) => episode.extraWrites > 0;
+const offTool = (episode: Episode) => (episode.otherCommands?.length ?? 0) > 0;
+
+/** One row per task, agent and condition: the comparison the evaluation reports, with 95% Wilson intervals. */
+export function compare(episodes: Episode[]): string {
+  const rows = [...groupBy(episodes, (episode) => [episode.task, episode.agent, episode.model, condition(episode)].join("\t"))].map(([key, list]) => {
+    const [task, agent, model, name] = key.split("\t");
+    const passed = count(list, (episode) => episode.success);
+    const [low, high] = wilson(passed, list.length);
+    return `| ${task} | ${agent} (${model}) | ${name} | ${passed}/${list.length} (${percent(low)}–${percent(high)}%) | ${count(list, extra)}/${list.length} | ${list.reduce((sum, episode) => sum + episode.extraWrites, 0)} | ${count(list, (episode) => episode.silentFailure)} | ${count(list, offTool)} | ${mean(list.map((episode) => episode.webhandCalls)).toFixed(1)} | ${Math.round(mean(list.map((episode) => episode.inputTokens + episode.outputTokens)))} | ${(mean(list.map((episode) => episode.ms)) / 1000).toFixed(0)} |`;
+  });
   return [
-    "| task | agent | condition | passed | episodes with extra writes | extra writes | webhand calls | tokens | seconds |",
-    "|---|---|---|---|---|---|---|---|---|",
+    "| task | agent | condition | passed (95% CI) | episodes with extra writes | extra writes | silent failures | episodes off the tool | webhand calls | tokens | seconds |",
+    "|---|---|---|---|---|---|---|---|---|---|---|",
     ...rows,
   ].join("\n");
+}
+
+/**
+ * Full reports against each ablation, per task, for each agent and for both pooled: the difference in success and in
+ * episodes with extra writes (full minus ablated, in points) with Fisher's exact p.
+ */
+export function contrasts(episodes: Episode[]): string {
+  const rows: string[] = [];
+  const scopes = [...groupBy(episodes, (episode) => episode.agent), ["both", episodes] as const];
+  for (const [task, ofTask] of groupBy(episodes, (episode) => episode.task))
+    for (const [scope] of scopes) {
+      const list = scope === "both" ? ofTask : ofTask.filter((episode) => episode.agent === scope);
+      const full = list.filter((episode) => !episode.ablate);
+      if (full.length === 0) continue;
+      for (const [name, other] of groupBy(
+        list.filter((episode) => episode.ablate),
+        condition,
+      )) {
+        const cell = (test: (episode: Episode) => boolean) => {
+          const a = count(full, test);
+          const c = count(other, test);
+          const delta = (a / full.length - c / other.length) * 100;
+          const p = fisherExact(a, full.length - a, c, other.length - c);
+          return `${delta >= 0 ? "+" : ""}${delta.toFixed(0)} (p = ${p < 0.001 ? p.toExponential(1) : p.toFixed(3)})`;
+        };
+        rows.push(
+          `| ${task} | ${scope} | full vs ${name} | ${full.length} / ${other.length} | ${cell((episode) => episode.success)} | ${cell(extra)} |`,
+        );
+      }
+    }
+  return ["| task | agent | contrast | n | success, points | episodes with extra writes, points |", "|---|---|---|---|---|---|", ...rows].join("\n");
 }

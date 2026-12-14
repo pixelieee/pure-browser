@@ -4,7 +4,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { TASKS, pi, pure, runEpisodes, summarize } from "../dist/index.js";
+import { TASKS, contrasts, fisherExact, pi, pure, runEpisodes, summarize, wilson } from "../dist/index.js";
 
 const empty = () => ({ logins: [], orders: [], settings: [], deleted: [], frameMessages: [], uploads: [] });
 const task = (id) => TASKS.find((candidate) => candidate.id === id);
@@ -137,5 +137,31 @@ describe("transcripts", () => {
     } finally {
       await rm(outDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("statistics", () => {
+  test("Fisher's exact test matches known tables", () => {
+    assert.ok(Math.abs(fisherExact(3, 1, 1, 3) - 0.4857) < 1e-4);
+    assert.ok(Math.abs(fisherExact(8, 0, 0, 8) - 2 / 12870) < 1e-9);
+    assert.equal(fisherExact(5, 5, 5, 5), 1);
+  });
+
+  test("Wilson intervals match known values and stay in range", () => {
+    const [low, high] = wilson(5, 10);
+    assert.ok(Math.abs(low - 0.2366) < 1e-4 && Math.abs(high - 0.7634) < 1e-4);
+    assert.deepEqual(wilson(0, 0), [0, 1]);
+    assert.equal(wilson(0, 10)[0], 0);
+    assert.ok(Math.abs(wilson(0, 10)[1] - 0.2775) < 1e-4);
+  });
+
+  test("contrasts compare full reports with each ablation, per agent and pooled", () => {
+    const episode = (agent, ablate, success) => ({ task: "t", agent, model: "m", ablate, success, extraWrites: success ? 0 : 1, otherCommands: [] });
+    const episodes = [];
+    for (const agent of ["pi", "pure"])
+      for (let index = 0; index < 8; index++) episodes.push(episode(agent, "", true), episode(agent, "writes", false));
+    const text = contrasts(episodes);
+    assert.match(text, /\| t \| pi \| full vs no writes \| 8 \/ 8 \| \+100 \(p = 1\.6e-4\) \| -100 \(p = 1\.6e-4\) \|/);
+    assert.match(text, /\| t \| both \| full vs no writes \| 16 \/ 16 \|/);
   });
 });

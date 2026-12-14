@@ -5,7 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { AGENTS } from "./agents.js";
 import { startFixture } from "./fixture.js";
-import { compare, rescore } from "./report.js";
+import { compare, contrasts, rescore } from "./report.js";
 import { runEpisodes, summarize } from "./runner.js";
 import { TASKS } from "./tasks.js";
 
@@ -42,7 +42,7 @@ async function main(words: string[]): Promise<number> {
     }
     const episodes = [];
     for (const dir of rest) episodes.push(...(await rescore(resolve(dir))));
-    process.stdout.write(`${compare(episodes)}\n`);
+    process.stdout.write(`${compare(episodes)}\n\n${contrasts(episodes)}\n`);
     return 0;
   }
   if (command !== "run") {
