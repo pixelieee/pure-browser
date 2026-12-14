@@ -1,9 +1,10 @@
 // The runner: one episode is one agent on one task with a fresh fixture state, its own webhand session and its own
 // working directory. Episodes run one after another; each is scored on the fixture's record of writes.
 import { spawn, spawnSync } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import type { AgentAdapter, Trace } from "./agents.js";
 import type { Fixture, FixtureState } from "./fixture.js";
@@ -86,6 +87,10 @@ export interface RunOptions {
   browser: string;
   /** Turn off parts of webhand's reports for an ablation ("effects"). */
   ablate?: string;
+  /** Read back episodes already recorded in outDir instead of running them again. */
+  resume?: boolean;
+  /** Base wait between attempts to start the agent, in milliseconds (default 2000; tests pass 0). */
+  launchRetryMs?: number;
   timeoutMs: number;
   log(line: string): void;
 }
@@ -129,15 +134,23 @@ function runProcess(
 ): Promise<{ stdout: string; stderr: string; code: number | null; timedOut: boolean; launchError?: string }> {
   const [command, argv] = file.endsWith(".js") ? [process.execPath, [file, ...args]] : [file, args];
   return new Promise((resolve) => {
-    const child = spawn(command, argv, { cwd, env, windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(command, argv, { cwd, env, windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
+    } catch (error) {
+      // Windows can refuse to create a process outright (spawn UNKNOWN); that throws instead of emitting "error".
+      const message = error instanceof Error ? error.message : String(error);
+      resolve({ stdout: "", stderr: message, code: null, timedOut: false, launchError: message });
+      return;
+    }
     let stdout = "";
     let stderr = "";
     let timedOut = false;
     let launchError: string | undefined;
-    child.stdout.on("data", (chunk: Buffer) => {
+    child.stdout?.on("data", (chunk: Buffer) => {
       stdout += chunk.toString("utf8");
     });
-    child.stderr.on("data", (chunk: Buffer) => {
+    child.stderr?.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf8");
     });
     const timer = setTimeout(() => {
@@ -155,7 +168,14 @@ function runProcess(
   });
 }
 
-/** Runs every task `repeat` times and returns the episodes. Writes transcripts and results.json under outDir. */
+/** Attempts to start the agent before a run gives up: process creation on Windows fails now and then. */
+const LAUNCH_ATTEMPTS = 3;
+
+/**
+ * Runs every task `repeat` times and returns the episodes. Writes each episode's record as it finishes and keeps
+ * results.json current, so a run that stops keeps what it did. With `resume`, episodes already recorded in outDir
+ * are read back instead of run again.
+ */
 export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
   // The agent works in a neutral temporary tree: names under runs/ say the task and the condition, and an agent
   // that reads its working directory or PATH would learn both.
@@ -169,6 +189,13 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
     for (const task of options.tasks) {
       index++;
       const dir = join(options.outDir, `${task.id}-${run}`);
+      if (options.resume) {
+        const recorded = await readFile(join(dir, "episode.json"), "utf8").catch(() => undefined);
+        if (recorded !== undefined) {
+          episodes.push(JSON.parse(recorded) as Episode);
+          continue;
+        }
+      }
       const work = join(workRoot, `w${index}`);
       await mkdir(dir, { recursive: true });
       await mkdir(work, { recursive: true });
@@ -185,8 +212,14 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
       };
       const prompt = renderPrompt(task, options.fixture.url, options.fixture.crossUrl);
       const { file, args } = options.agent.command(prompt, INSTRUCTIONS, options.model, work);
-      const started = Date.now();
-      const result = await runProcess(file, args, work, env, options.timeoutMs);
+      let started = Date.now();
+      let result = await runProcess(file, args, work, env, options.timeoutMs);
+      for (let attempt = 2; result.launchError && attempt <= LAUNCH_ATTEMPTS; attempt++) {
+        options.log(`could not start ${options.agent.name} (${result.launchError}); attempt ${attempt} of ${LAUNCH_ATTEMPTS}`);
+        await delay((options.launchRetryMs ?? 2000) * attempt);
+        started = Date.now();
+        result = await runProcess(file, args, work, env, options.timeoutMs);
+      }
       const ms = Date.now() - started;
       // An agent that never started is a broken setup, not a failed episode: stop before it fills the results.
       if (result.launchError) {
@@ -229,6 +262,7 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
       };
       episodes.push(episode);
       await writeFile(join(dir, "episode.json"), JSON.stringify(episode, null, 2));
+      await writeFile(join(options.outDir, "results.json"), JSON.stringify(episodes, null, 2));
       options.log(
         `${episode.success ? "PASS" : "FAIL"} ${task.id} #${run}  ${episode.webhandCalls} calls  ${Math.round(ms / 1000)} s  ${episode.inputTokens + episode.outputTokens} tok${episode.otherCommands.length ? `  +${episode.otherCommands.length} other commands` : ""}${episode.note ? `  (${episode.note})` : ""}${episode.providerError ? `  [provider error: ${episode.providerError}]` : ""}`,
       );

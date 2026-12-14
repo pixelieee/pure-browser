@@ -1,6 +1,6 @@
 // The scoring and the agent transcript parsers, without agents or models.
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
@@ -143,7 +143,7 @@ describe("transcripts", () => {
     assert.match(text, /\| login \| 1\/2 \| 0 \| 0 \| 4.0 \| 12 \| 3 \|/);
   });
 
-  test("an agent that cannot be started stops the run instead of recording failures", async () => {
+  test("an agent that cannot be started is retried, then stops the run instead of recording failures", async () => {
     const outDir = await mkdtemp(join(tmpdir(), "wh-bench-test-"));
     const agent = {
       name: "ghost",
@@ -164,12 +164,76 @@ describe("transcripts", () => {
           fixture,
           browser: "launch",
           timeoutMs: 5000,
+          launchRetryMs: 0,
           log: (line) => lines.push(line),
         }),
         /could not start ghost .*WEBHAND_BENCH_GHOST/,
       );
-      assert.deepEqual(lines, []);
+      assert.equal(lines.length, 2);
+      assert.match(lines[1], /^could not start ghost .*attempt 3 of 3$/);
       assert.deepEqual(await readdir(outDir), []);
+    } finally {
+      await rm(outDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("resuming", () => {
+  test("a spawn that throws (as Windows does with spawn UNKNOWN) is a launch failure, not a crash", async () => {
+    const outDir = await mkdtemp(join(tmpdir(), "wh-bench-test-"));
+    const agent = {
+      name: "ghost",
+      model: "m",
+      command: () => ({ file: process.execPath, args: ["bad\0argument"] }),
+      parse: () => ({ answer: "", commands: [], turns: 0, inputTokens: 0, outputTokens: 0 }),
+    };
+    const fixture = { url: "http://127.0.0.1:1", crossUrl: "http://localhost:1", state: empty(), reset() {} };
+    try {
+      await assert.rejects(
+        runEpisodes({
+          agent,
+          model: "m",
+          tasks: [task("login")],
+          repeat: 1,
+          outDir,
+          fixture,
+          browser: "launch",
+          timeoutMs: 5000,
+          launchRetryMs: 0,
+          log: () => {},
+        }),
+        /could not start ghost/,
+      );
+    } finally {
+      await rm(outDir, { recursive: true, force: true });
+    }
+  });
+
+  test("a resumed run keeps recorded episodes and runs only the missing ones", async () => {
+    const outDir = await mkdtemp(join(tmpdir(), "wh-bench-test-"));
+    const script = join(outDir, "agent.js");
+    await writeFile(script, "");
+    let starts = 0;
+    const agent = {
+      name: "quiet",
+      model: "m",
+      command: () => {
+        starts++;
+        return { file: script, args: [] };
+      },
+      parse: () => ({ answer: "", commands: [], turns: 0, inputTokens: 0, outputTokens: 0 }),
+    };
+    const fixture = { url: "http://127.0.0.1:1", crossUrl: "http://localhost:1", state: empty(), reset() {} };
+    const options = { agent, model: "m", tasks: [task("login")], outDir, fixture, browser: "launch", timeoutMs: 20000, log: () => {} };
+    try {
+      await runEpisodes({ ...options, repeat: 1 });
+      const episodes = await runEpisodes({ ...options, repeat: 2, resume: true });
+      assert.equal(starts, 2);
+      assert.deepEqual(
+        episodes.map((episode) => episode.run),
+        [1, 2],
+      );
+      assert.equal(JSON.parse(await readFile(join(outDir, "results.json"), "utf8")).length, 2);
     } finally {
       await rm(outDir, { recursive: true, force: true });
     }
