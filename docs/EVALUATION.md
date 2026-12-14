@@ -105,6 +105,35 @@ failed" in place of the write-line rule. That rule nudges toward checking, so it
 
 ## Results
 
+### 2026-12-15: full comparison (8 tasks × 3 conditions × 2 agents)
+
+Everything, with the command and the per-cell table: [results/2026-12-15-full](results/2026-12-15-full/README.md).
+n = 30 per cell, except the two pi ablations, paused when agents reached outside the run: pi `no effects` has
+18–19 episodes per task, pi `no writes` 24–25.
+
+**The lost response.** Full reports: pi 30/30, pure 29/30, no extra writes. No writes: pi 0/24, pure 4/30, with a
+duplicate order in 24/24 and 26/30 episodes. No effects: pi 0/18, pure 8/30, duplicates in 17/18 and 21/30. Every
+full-vs-ablation contrast has p < 10⁻⁵ per agent, and survives counting every provider failure against full
+reports (pi: +95 and +96 points; pure: +50 and +62 points; all p < 10⁻⁴).
+
+**The other seven tasks.** No difference for pi (99% vs 99% and 98%). For pure, one: `delete-item` passed 30/30
+with full reports, 17/30 without writes and 19/30 with a bare `ok`. Its extra writes were repeated deletes of the
+right item and deletes of ids that do not exist; no episode deleted the other item. Many of those episodes read
+the missing write line as "nothing was deleted" (see the matched-instructions follow-up).
+
+**Cost.** Full reports were the cheapest condition for both agents: 10.2k vs 15.9k and 18.7k tokens per episode
+for pi, 13.6k vs 24.5k and 23.8k for pure; on the lost response, 8–9 calls vs 13–18.
+
+**Silent failures and leaving the browser.** No full-report episode failed silently; ablations had 10 (pi, each
+condition) and 23–27 (pure). Episodes that sent HTTP to the app directly: 0 and 1 with full reports, 10–12 in each
+ablated cell.
+
+**Decision (rule above).** On the lost response, full reports lower extra writes by far more than 10 points
+against `ablate effects`, with success higher, on both agents. pure meets the rule at n = 30; pi at n = 18, below
+the n ≥ 30 the rule asks for, because the run was paused for a safety reason, not for its results. We make the
+claim for the lost response, with that caveat for pi, and no claim for the other tasks, where conditions are
+within 5 points except pure's delete-item, which awaits the matched-instructions follow-up.
+
 ### 2026-12-14: the lost response (preliminary, n = 8 per cell)
 
 One task, `shop-order-lost-response`: the order is committed, the gateway answers 504, the page says "Something went
