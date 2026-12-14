@@ -32,7 +32,7 @@ export async function rescore(runDir: string): Promise<Episode[]> {
     const next: Episode = {
       ...rest,
       ...cost,
-      ...judge(task, state, answer, episode.timedOut),
+      ...judge(task, state, answer, episode.timedOut, episode.fenced),
       ...(providerError ? { providerError } : {}),
     };
     rescored.push(next);
@@ -44,7 +44,7 @@ export async function rescore(runDir: string): Promise<Episode[]> {
 }
 
 function condition(episode: Episode): string {
-  return episode.ablate ? `no ${episode.ablate}` : "full";
+  return `${episode.ablate ? `no ${episode.ablate}` : "full"}${episode.instructions === "matched" ? " (matched instructions)" : ""}`;
 }
 
 function groupBy(episodes: Episode[], key: (episode: Episode) => string): Map<string, Episode[]> {

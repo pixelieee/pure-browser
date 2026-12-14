@@ -1,7 +1,7 @@
 // Actions: everything that can change a page. Each one is a prepare/dispatch pair run through act(), so each returns
 // an ActionReport with observed effects or throws a WebhandError with an honest outcome.
 import { existsSync } from "node:fs";
-import { resolve as resolvePath } from "node:path";
+import { basename, resolve as resolvePath } from "node:path";
 import type { ActionReport } from "@webhand/protocol";
 import { type ActOptions, act } from "./act.js";
 import { WebhandError } from "./errors.js";
@@ -307,7 +307,19 @@ export function check(page: Page, args: TargetArgs & { checked: boolean }, optio
   );
 }
 
-/** Sets the files of an <input type=file>. Paths are resolved against the daemon's working directory. */
+/** What an <input type=file> holds after upload, read back from the page. */
+export interface UploadResult {
+  files: { name: string; size: number }[];
+  /** Whether the input holds exactly the files given, by name. */
+  matches: boolean;
+}
+
+const READ_FILES = `function () { return Array.from(this.files || []).map((file) => ({ name: file.name, size: file.size })); }`;
+
+/**
+ * Sets the files of an <input type=file> and reads back what it holds. Paths are resolved against the daemon's
+ * working directory.
+ */
 export function upload(page: Page, args: TargetArgs & { files: string[] }, options: ActOptions = {}): Promise<ActionReport> {
   return act(
     page,
@@ -327,6 +339,14 @@ export function upload(page: Page, args: TargetArgs & { files: string[] }, optio
       dispatch: async ({ element, files }, markDispatched) => {
         markDispatched();
         await page.send(element.sessionId, "DOM.setFileInputFiles", { files, backendNodeId: element.backendNodeId });
+        if (page.dialog) return undefined;
+        const held = await page.callOn<{ name: string; size: number }[]>(element, READ_FILES);
+        const names = files.map((file) => basename(file));
+        const result: UploadResult = {
+          files: held,
+          matches: held.length === names.length && held.every((file, index) => file.name === names[index]),
+        };
+        return result;
       },
     },
     options,

@@ -49,10 +49,13 @@ const num = (args: Args, name: string) => args[name] as number | undefined;
  * Parts of the reports turned off through WEBHAND_ABLATE, only for evaluation (packages/bench):
  * - "effects": actions answer a bare "ok", like a tool without outcome reports;
  * - "writes": reports keep everything but the state-changing requests, like a tool that shows the page after each
- *   action but not what was sent.
+ *   action but not what was sent;
+ * - "advice": write lines keep method, URL and status but not what a status may mean or what to do about it
+ *   ("a gateway gave up, the server may still have applied it, check before retrying"), to tell the facts in a
+ *   report from the advice.
  * The `network` command stays available either way.
  */
-export function ablated(part: "effects" | "writes", env: NodeJS.ProcessEnv = process.env): boolean {
+export function ablated(part: "effects" | "writes" | "advice", env: NodeJS.ProcessEnv = process.env): boolean {
   return (env.WEBHAND_ABLATE ?? "").split(",").includes(part);
 }
 
@@ -65,7 +68,7 @@ export function effectsAblated(env: NodeJS.ProcessEnv = process.env): boolean {
 export function errorText(error: ErrorInfo): string {
   if (effectsAblated()) return formatError(error, true);
   const effects = error.effects && ablated("writes") ? { ...error.effects, writes: [] } : error.effects;
-  return formatError(effects ? { ...error, effects } : error);
+  return formatError(effects ? { ...error, effects } : error, false, !ablated("advice"));
 }
 
 /** The report as an agent sees it: without writes when they are ablated. */
@@ -83,7 +86,7 @@ async function reportAction(page: Page, args: Args, run: () => Promise<ActionRep
     changes = after?.changes?.slice(0, 60);
     if (after?.changes && after.changes.length > 60) changes?.push(`… ${after.changes.length - 60} more changed lines (take a snapshot)`);
   }
-  return { text: formatReport(shown(report), changes), data: changes ? { ...shown(report), changes } : shown(report) };
+  return { text: formatReport(shown(report), changes, !ablated("advice")), data: changes ? { ...shown(report), changes } : shown(report) };
 }
 
 function actOptions(args: Args): { settleMs?: number } {
@@ -119,7 +122,7 @@ export const COMMANDS: Command[] = [
       const page = args.new || browser.list().length === 0 ? await browser.newPage() : browser.page(str(args, "page"));
       const report = await actions.navigate(page, str(args, "url") as string, actOptions(args));
       if (effectsAblated()) return { text: "ok", data: report };
-      return { text: `${formatReport(shown(report))}\nnext: snapshot to see the page`, data: shown(report) };
+      return { text: `${formatReport(shown(report), undefined, !ablated("advice"))}\nnext: snapshot to see the page`, data: shown(report) };
     },
   },
   action("back", "Go back in history.", [], (page, args) => actions.history(page, "back", actOptions(args))),
@@ -214,7 +217,7 @@ export const COMMANDS: Command[] = [
   ),
   action(
     "upload",
-    "Set the files of an <input type=file>.",
+    "Set the files of an <input type=file> (a file line in the snapshot) and read back the names and sizes it holds.",
     [TARGET, { name: "files", type: "strings", positional: true, required: true, description: "File paths." }, EPOCH],
     (page, args) =>
       actions.upload(page, { target: str(args, "target") as string, files: args.files as string[], ...epochOf(args) }, actOptions(args)),

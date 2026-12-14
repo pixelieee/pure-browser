@@ -72,7 +72,7 @@ For MCP clients:
 | `click <target>` | Real click; `--double`, `--right`, `--modifiers Shift`. |
 | `fill <target> <text>` | Replace a field's text and read it back. |
 | `type <text>`, `press <keys>` | Type at the focus; press chords like `Enter`, `Control+a Backspace`. |
-| `select`, `check`, `uncheck`, `upload`, `hover`, `scroll` | The rest of the form and page vocabulary. `check` is idempotent. |
+| `select`, `check`, `uncheck`, `upload`, `hover`, `scroll` | The rest of the form and page vocabulary. `check` is idempotent; `upload` reads back the files the input holds. |
 | `dialog accept\|dismiss` | Handle an alert, confirm or prompt. |
 | `wait --text/--gone/--selector/--url/--idle` | Wait for a condition. |
 | `text`, `screenshot`, `eval` | Read text, capture pixels, run JavaScript (its effects are reported too). |

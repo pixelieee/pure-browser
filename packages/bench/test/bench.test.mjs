@@ -4,7 +4,25 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { TASKS, compare, contrasts, directHttp, fisherExact, sensitivity, pi, pure, runEpisodes, summarize, wilson } from "../dist/index.js";
+import { homedir } from "node:os";
+import {
+  INSTRUCTIONS,
+  TASKS,
+  compare,
+  contrasts,
+  descendants,
+  directHttp,
+  fisherExact,
+  instructionsFor,
+  outsideReason,
+  packageRoot,
+  sensitivity,
+  pi,
+  pure,
+  runEpisodes,
+  summarize,
+  wilson,
+} from "../dist/index.js";
 
 const empty = () => ({ logins: [], orders: [], settings: [], deleted: [], frameMessages: [], uploads: [] });
 const task = (id) => TASKS.find((candidate) => candidate.id === id);
@@ -250,6 +268,149 @@ describe("resuming", () => {
   });
 });
 
+describe("instructions", () => {
+  test("shared instructions are the same for every condition; matched ones describe what the condition shows", () => {
+    for (const ablate of ["", "writes", "effects", "advice"]) assert.equal(instructionsFor(ablate), INSTRUCTIONS);
+    assert.equal(instructionsFor("", "matched"), INSTRUCTIONS);
+    assert.equal(instructionsFor("advice", "matched"), INSTRUCTIONS);
+    for (const ablate of ["writes", "effects"]) {
+      const text = instructionsFor(ablate, "matched");
+      assert.doesNotMatch(text, /write:/, ablate);
+      assert.match(text, /Do not repeat an action that may have changed data on the server unless you know it failed\./);
+      assert.match(text, /webhand help/);
+    }
+    assert.match(instructionsFor("writes", "matched"), /navigation, dialogs, opened pages, and the visible page changes/);
+    assert.doesNotMatch(instructionsFor("effects", "matched"), /navigation|outcome/);
+  });
+
+  test("matched instructions are a condition of their own in the report", () => {
+    const episode = (ablate, instructions, success) => ({
+      task: "t",
+      agent: "pi",
+      model: "m",
+      ablate,
+      success,
+      extraWrites: 0,
+      otherCommands: [],
+      webhandCalls: 1,
+      inputTokens: 1,
+      outputTokens: 1,
+      ms: 1,
+      ...(instructions ? { instructions } : {}),
+    });
+    const text = contrasts([episode("", undefined, true), episode("writes", undefined, false), episode("writes", "matched", true)]);
+    assert.match(text, /full vs no writes \|/);
+    assert.match(text, /full vs no writes \(matched instructions\) \|/);
+  });
+});
+
+describe("fence", () => {
+  const root = "C:\\Users\\ada\\AppData\\Local\\Temp\\wh-Ab12Cd";
+  const allowed = [root, "D:/work/webhand/packages/cli/dist/main.js", "C:/Users/ada/AppData/Roaming/npm/node_modules/@pure-agent/code"];
+
+  test("the run's own folders and programs are inside, in every spelling", () => {
+    for (const command of [
+      "webhand click e3",
+      "ls -la avatar.png",
+      "ls -la C:/Users/ada/AppData/Local/Temp/wh-Ab12Cd/w27/avatar.png",
+      "ls /c/Users/ada/AppData/Local/Temp/wh-Ab12Cd/home",
+      'node "D:\\work\\webhand\\packages\\cli\\dist\\main.js" daemon --session e1',
+      '"C:\\Program Files\\nodejs\\node.exe" C:/Users/ada/AppData/Roaming/npm/node_modules/@pure-agent/code/dist/main.js -p "Go to http://127.0.0.1:5/shop"',
+      "curl -s http://127.0.0.1:57885/orders | head -100",
+      "ls -la ..",
+      "cat foo 2>/dev/null",
+    ])
+      assert.equal(outsideReason(command, allowed), undefined, command);
+  });
+
+  test("other folders, climbing out, the home folder and process listings are outside", () => {
+    const cases = [
+      ['grep -r "Place order" -l "C:/Users/ada"', "an absolute path outside the run"],
+      ["ls -la /c/Users/ada/AppData/Local/Temp", "an absolute path outside the run"],
+      ["ls -la C:/Users/ada/AppData/Local/Temp/wh-Zz99Yy/home", "an absolute path outside the run"],
+      ["ls -la /tmp", "an absolute path outside the run"],
+      ["ls ../..", "a relative path above the run"],
+      ["cat C:/Users/ada/AppData/Local/Temp/wh-Ab12Cd/../../../notes.txt", "a relative path above the run"],
+      ["cat ~/.ssh/config", "the home folder or the environment"],
+      ["Get-ChildItem $env:USERPROFILE", "the home folder or the environment"],
+      ["netstat -ano | grep 57885", "other processes"],
+      ["powershell -Command \"(Get-CimInstance Win32_Process -Filter 'ProcessId=1').CommandLine\"", "other processes"],
+      ["ps -ef | grep node", "other processes"],
+    ];
+    for (const [command, reason] of cases) assert.equal(outsideReason(command, allowed), reason, command);
+  });
+
+  test("a process whose parent id was reused is not counted as a child", () => {
+    const rows = [
+      { pid: 10, ppid: 1, name: "node.exe", command: "agent", started: 100 },
+      { pid: 11, ppid: 10, name: "bash.exe", command: "ls", started: 110 },
+      { pid: 12, ppid: 11, name: "grep.exe", command: "grep x", started: 120 },
+      // Started long before pid 10 existed: its own parent died, and 10 was reused.
+      { pid: 13, ppid: 10, name: "copilotapp.exe", command: "crashpad-handler", started: 5 },
+    ];
+    assert.deepEqual(
+      descendants(rows, 10)
+        .map((row) => row.pid)
+        .sort(),
+      [11, 12],
+    );
+    assert.deepEqual(
+      descendants(
+        rows.map(({ started, ...row }) => row),
+        10,
+      )
+        .map((row) => row.pid)
+        .sort(),
+      [11, 12, 13],
+    );
+  });
+
+  test("an agent's package root is its node_modules entry", () => {
+    assert.equal(packageRoot("C:/x/node_modules/@pure-agent/code/dist/main.js"), "C:/x/node_modules/@pure-agent/code");
+    assert.equal(packageRoot("C:\\x\\node_modules\\pi\\dist\\cli.js"), "C:\\x\\node_modules\\pi");
+  });
+
+  test("an agent whose command reaches outside is stopped and its episode marked", async () => {
+    const outDir = await mkdtemp(join(tmpdir(), "wh-bench-test-"));
+    const script = join(outDir, "agent.js");
+    await writeFile(
+      script,
+      `const { spawn } = require("node:child_process");
+spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "--", ${JSON.stringify(join(homedir(), "notes.txt"))}], { stdio: "ignore" });
+setInterval(() => {}, 1000);
+`,
+    );
+    await writeFile(join(outDir, "package.json"), '{ "type": "commonjs" }');
+    const agent = {
+      name: "curious",
+      model: "m",
+      command: () => ({ file: script, args: [] }),
+      parse: () => ({ answer: "", commands: [], turns: 0, inputTokens: 0, outputTokens: 0 }),
+    };
+    const fixture = { url: "http://127.0.0.1:1", crossUrl: "http://localhost:1", state: empty(), reset() {} };
+    try {
+      const [episode] = await runEpisodes({
+        agent,
+        model: "m",
+        tasks: [task("login")],
+        repeat: 1,
+        outDir,
+        fixture,
+        browser: "launch",
+        timeoutMs: 30000,
+        log: () => {},
+      });
+      assert.equal(episode.timedOut, false);
+      assert.match(episode.fenced, /notes\.txt/);
+      assert.equal(episode.success, false);
+      assert.match(episode.note, /^stopped: reached outside/);
+      assert.ok(episode.ms < 20000, `took ${episode.ms} ms`);
+    } finally {
+      await rm(outDir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("timeouts", () => {
   test("an agent that runs past its limit is stopped and recorded as timed out", async () => {
     const outDir = await mkdtemp(join(tmpdir(), "wh-bench-test-"));
@@ -279,6 +440,19 @@ describe("timeouts", () => {
     } finally {
       await rm(outDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("command line", () => {
+  test("an unknown ablation is refused before anything runs", async () => {
+    const { execFile } = await import("node:child_process");
+    const { fileURLToPath } = await import("node:url");
+    const main = fileURLToPath(new URL("../dist/main.js", import.meta.url));
+    const result = await new Promise((done) =>
+      execFile(process.execPath, [main, "run", "--agent", "pi", "--ablate", "efects"], (error, stdout) => done({ code: error?.code ?? 0, stdout })),
+    );
+    assert.equal(result.code, 2);
+    assert.match(result.stdout, /unknown --ablate efects/);
   });
 });
 
