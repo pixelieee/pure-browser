@@ -4,7 +4,7 @@
 two pi ablations, paused when agents reached outside the run (EVALUATION.md, threats): pi `no effects` has 18–19
 episodes per task, pi `no writes` 24–25. 1,374 episodes in all, 68 of them ended by a provider failure.
 
-The agents used `cli`, `driver` and `protocol` as of `e204a06`, unchanged through `3edf1cb`, where the episodes
+The agents used `cli`, `driver` and `protocol` as of `e204a06` (tag `exp-2026-12-14`), unchanged through `3edf1cb`, where the episodes
 were scored and reported:
 
 ```
