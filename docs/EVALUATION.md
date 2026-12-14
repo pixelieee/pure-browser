@@ -171,6 +171,9 @@ comparison yet.
   first version walked the process tree by parent id alone; Windows reuses process ids, so it took an unrelated
   program's crash handler for a runner's child, killed it and paused the pure full-report run at 192 episodes. That
   run was resumed with `--resume` (no episode lost), and the guard now requires a child to start after its parent.
+  The fixed guard then stopped pi no-writes `shop-order-lost-response` #26 at `netstat -ano | grep <port>; tasklist`
+  and paused that run at 201 of 240; the stopped episode is not recorded. So probing the host is not confined to
+  the bare-`ok` condition: pi did it once without write lines too.
 
 ## Running
 
