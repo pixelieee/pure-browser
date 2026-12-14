@@ -167,7 +167,10 @@ comparison yet.
   The pi no-effects run was paused at 152 of 240 episodes when this was found (2026-12-15), and the other runs
   continued under a guard (`runs/full-2026-12-14/guard.mjs`) that kills any command reaching outside the run's
   temporary folders and pauses its runner. These episodes stay in the results as they were scored: the agents
-  did not get the fixture's source, and #8 timed out. Before more runs, agents need real isolation.
+  did not get the fixture's source, and #8 timed out. Before more runs, agents need real isolation. The guard's
+  first version walked the process tree by parent id alone; Windows reuses process ids, so it took an unrelated
+  program's crash handler for a runner's child, killed it and paused the pure full-report run at 192 episodes. That
+  run was resumed with `--resume` (no episode lost), and the guard now requires a child to start after its parent.
 
 ## Running
 
