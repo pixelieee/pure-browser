@@ -6,11 +6,13 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { homedir } from "node:os";
 import {
+  INSTRUCTIONS,
   TASKS,
   compare,
   contrasts,
   directHttp,
   fisherExact,
+  instructionsFor,
   outsideReason,
   packageRoot,
   sensitivity,
@@ -262,6 +264,42 @@ describe("resuming", () => {
     } finally {
       await rm(outDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("instructions", () => {
+  test("shared instructions are the same for every condition; matched ones describe what the condition shows", () => {
+    for (const ablate of ["", "writes", "effects", "advice"]) assert.equal(instructionsFor(ablate), INSTRUCTIONS);
+    assert.equal(instructionsFor("", "matched"), INSTRUCTIONS);
+    assert.equal(instructionsFor("advice", "matched"), INSTRUCTIONS);
+    for (const ablate of ["writes", "effects"]) {
+      const text = instructionsFor(ablate, "matched");
+      assert.doesNotMatch(text, /write:/, ablate);
+      assert.match(text, /Do not repeat an action that may have changed data on the server unless you know it failed\./);
+      assert.match(text, /webhand help/);
+    }
+    assert.match(instructionsFor("writes", "matched"), /navigation, dialogs, opened pages, and the visible page changes/);
+    assert.doesNotMatch(instructionsFor("effects", "matched"), /navigation|outcome/);
+  });
+
+  test("matched instructions are a condition of their own in the report", () => {
+    const episode = (ablate, instructions, success) => ({
+      task: "t",
+      agent: "pi",
+      model: "m",
+      ablate,
+      success,
+      extraWrites: 0,
+      otherCommands: [],
+      webhandCalls: 1,
+      inputTokens: 1,
+      outputTokens: 1,
+      ms: 1,
+      ...(instructions ? { instructions } : {}),
+    });
+    const text = contrasts([episode("", undefined, true), episode("writes", undefined, false), episode("writes", "matched", true)]);
+    assert.match(text, /full vs no writes \|/);
+    assert.match(text, /full vs no writes \(matched instructions\) \|/);
   });
 });
 

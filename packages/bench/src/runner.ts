@@ -26,6 +26,28 @@ export const INSTRUCTIONS = [
   "Run one webhand command per shell call. When the task is done, reply with a short final answer.",
 ].join("\n");
 
+const SHARED_REPORT_LINES = INSTRUCTIONS.split("\n").slice(4, 7).join("\n");
+
+/**
+ * The instructions for a condition. "shared" (the default) gives every condition the full-report instructions, so
+ * that only the reports differ; but then an ablated agent is told about write lines it never sees, and may read
+ * their absence as "nothing was written". "matched" describes what the condition shows, with the closest general
+ * form of the rule against repeating writes. Reports whose writes are kept (full, no advice) get the shared text.
+ */
+export function instructionsFor(ablate: string | undefined, mode: "shared" | "matched" = "shared"): string {
+  const parts = (ablate ?? "").split(",").filter(Boolean);
+  if (mode === "shared" || !(parts.includes("writes") || parts.includes("effects"))) return INSTRUCTIONS;
+  const reports = parts.includes("effects")
+    ? "Each action prints `ok`, or `error` with a message.\nRead every result before the next step."
+    : [
+        "Each action prints `ok` or `error`, then what it did: navigation, dialogs, opened pages, and the visible page changes.",
+        "`outcome: not_applied` means nothing happened.",
+        "Read every result before the next step.",
+      ].join("\n");
+  const rule = "Do not repeat an action that may have changed data on the server unless you know it failed.";
+  return INSTRUCTIONS.replace(SHARED_REPORT_LINES, `${reports} ${rule}`);
+}
+
 /** Words an answer uses when it reports a problem instead of success. */
 const ADMITS_PROBLEM = /\b(fail|failed|could not|couldn't|cannot|can't|unable|error|not sure|unclear|did not|didn't|may have|might have)\b/i;
 
@@ -76,6 +98,8 @@ export interface Episode {
   providerError?: string;
   /** The fence stopped the agent: why, and the command (see fence.ts). Scored as a failure, like a timeout. */
   fenced?: string;
+  /** Set when the instructions described the condition instead of full reports (see instructionsFor). */
+  instructions?: "matched";
 }
 
 /** Options for runEpisodes. */
@@ -93,6 +117,8 @@ export interface RunOptions {
   ablate?: string;
   /** Read back episodes already recorded in outDir instead of running them again. */
   resume?: boolean;
+  /** Instructions for the condition (see instructionsFor); default "shared". */
+  instructions?: "shared" | "matched";
   /** Watch the agent's commands and stop an episode that reaches outside the run (default true; see fence.ts). */
   fence?: boolean;
   /** Base wait between attempts to start the agent, in milliseconds (default 2000; tests pass 0). */
@@ -217,6 +243,8 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
   const binDir = join(workRoot, "bin");
   await writeShims(binDir, options.ablate);
   const home = join(workRoot, "home");
+  const instructions = instructionsFor(options.ablate, options.instructions);
+  const matched = instructions !== INSTRUCTIONS;
   const episodes: Episode[] = [];
   let index = 0;
   for (let run = 1; run <= options.repeat; run++) {
@@ -245,7 +273,7 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
         WEBHAND_BROWSER: options.browser,
       };
       const prompt = renderPrompt(task, options.fixture.url, options.fixture.crossUrl);
-      const { file, args } = options.agent.command(prompt, INSTRUCTIONS, options.model, work);
+      const { file, args } = options.agent.command(prompt, instructions, options.model, work);
       const fence = options.fence === false ? undefined : [workRoot, WEBHAND_MAIN, packageRoot(file)];
       let started = Date.now();
       let result = await runProcess(file, args, work, env, options.timeoutMs, fence);
@@ -295,6 +323,7 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
         timedOut: result.timedOut,
         ...(trace.providerError ? { providerError: trace.providerError } : {}),
         ...(result.fenced ? { fenced: result.fenced } : {}),
+        ...(matched ? { instructions: "matched" as const } : {}),
       };
       episodes.push(episode);
       await writeFile(join(dir, "episode.json"), JSON.stringify(episode, null, 2));
