@@ -124,6 +124,9 @@ function killTree(pid: number): void {
   }
 }
 
+/** How often a timed-out agent is killed again until it exits. */
+const KILL_RETRY_MS = 10_000;
+
 /** Runs one process to completion or timeout, collecting stdout. `launchError` is set when it never started. */
 function runProcess(
   file: string,
@@ -153,9 +156,17 @@ function runProcess(
     child.stderr?.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf8");
     });
+    // Killing the tree starts taskkill on Windows, and process creation there fails now and then; one failed kill let
+    // an agent run 40 minutes past its limit. So the child is also killed directly, and both repeat until it closes.
+    let retry: NodeJS.Timeout | undefined;
+    const kill = () => {
+      if (child.pid) killTree(child.pid);
+      child.kill("SIGKILL");
+      retry = setTimeout(kill, KILL_RETRY_MS);
+    };
     const timer = setTimeout(() => {
       timedOut = true;
-      if (child.pid) killTree(child.pid);
+      kill();
     }, timeoutMs);
     child.on("error", (error) => {
       stderr += String(error);
@@ -163,6 +174,7 @@ function runProcess(
     });
     child.on("close", (code) => {
       clearTimeout(timer);
+      clearTimeout(retry);
       resolve({ stdout, stderr, code, timedOut, ...(launchError ? { launchError } : {}) });
     });
   });

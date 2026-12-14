@@ -240,6 +240,38 @@ describe("resuming", () => {
   });
 });
 
+describe("timeouts", () => {
+  test("an agent that runs past its limit is stopped and recorded as timed out", async () => {
+    const outDir = await mkdtemp(join(tmpdir(), "wh-bench-test-"));
+    const script = join(outDir, "agent.js");
+    await writeFile(script, "setInterval(() => {}, 1000);\n");
+    const agent = {
+      name: "stuck",
+      model: "m",
+      command: () => ({ file: script, args: [] }),
+      parse: () => ({ answer: "", commands: [], turns: 0, inputTokens: 0, outputTokens: 0 }),
+    };
+    const fixture = { url: "http://127.0.0.1:1", crossUrl: "http://localhost:1", state: empty(), reset() {} };
+    try {
+      const [episode] = await runEpisodes({
+        agent,
+        model: "m",
+        tasks: [task("login")],
+        repeat: 1,
+        outDir,
+        fixture,
+        browser: "launch",
+        timeoutMs: 300,
+        log: () => {},
+      });
+      assert.equal(episode.timedOut, true);
+      assert.ok(episode.ms < 5000, `took ${episode.ms} ms`);
+    } finally {
+      await rm(outDir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("statistics", () => {
   test("Fisher's exact test matches known tables", () => {
     assert.ok(Math.abs(fisherExact(3, 1, 1, 3) - 0.4857) < 1e-4);

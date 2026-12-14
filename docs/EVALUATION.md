@@ -116,6 +116,11 @@ comparison yet.
   gateway after the backend committed is the common case, and Chrome's own silent resend of a POST on a reset
   connection (found while building this task) is a reason not to fake it with a dropped socket.
 - **Small n, two agents, one model each.** Claims wait for the n in the decision rules.
+- **The runner's own failures.** During the full runs (2026-12-14, about 22:12 to 22:15), Windows briefly refused to
+  create processes. One runner crashed on `spawn UNKNOWN` (resumed with `--resume`, no episode lost). In another,
+  the timeout's `taskkill` failed, and pi no-effects `shop-order-lost-response` #8 ran 43 minutes past its 420 s
+  limit; it is scored as a timeout, as every timeout is, but its duplicate order may have come after the limit.
+  The runner now retries launches and kills the agent directly until it exits.
 
 ## Running
 
