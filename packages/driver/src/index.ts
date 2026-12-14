@@ -1,7 +1,7 @@
 // @webhand/driver: drive Chrome through the DevTools protocol with an honest outcome for every action.
 export { type ActOptions, type ActionSteps, act } from "./act.js";
 export * as actions from "./actions.js";
-export type { ClickArgs, FillResult, TargetArgs } from "./actions.js";
+export type { ClickArgs, FillResult, TargetArgs, UploadResult } from "./actions.js";
 export { Browser } from "./browser.js";
 export { type BrowserTarget, type Connection, connect, parseBrowserTarget } from "./connect.js";
 export { WebhandError, type WebhandErrorOptions, toErrorInfo } from "./errors.js";

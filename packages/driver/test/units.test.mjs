@@ -175,6 +175,18 @@ describe("snapshot rendering", () => {
     ]);
   });
 
+  test("a file input is shown as file with what it holds", () => {
+    const nodes = [
+      ax("1", "RootWebArea", "", { childIds: ["2", "3"] }),
+      ax("2", "button", "Avatar", { parentId: "1", backendDOMNodeId: 6, value: { value: "No file chosen" } }),
+      ax("3", "button", "Save", { parentId: "1", backendDOMNodeId: 7 }),
+    ];
+    assert.deepEqual(renderAXTree(nodes, { maxLines: 100, refFor: (id) => `e${id}` }), [
+      '- file "Avatar" [ref=e6] value="No file chosen"',
+      '- button "Save" [ref=e7]',
+    ]);
+  });
+
   test("the line budget is stated, not silently applied", () => {
     const lines = renderAXTree(tree, { maxLines: 1, refFor: (id) => `e${id}` });
     assert.equal(lines.length, 2);

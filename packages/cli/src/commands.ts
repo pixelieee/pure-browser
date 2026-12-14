@@ -214,7 +214,7 @@ export const COMMANDS: Command[] = [
   ),
   action(
     "upload",
-    "Set the files of an <input type=file>.",
+    "Set the files of an <input type=file> (a file line in the snapshot) and read back the names and sizes it holds.",
     [TARGET, { name: "files", type: "strings", positional: true, required: true, description: "File paths." }, EPOCH],
     (page, args) =>
       actions.upload(page, { target: str(args, "target") as string, files: args.files as string[], ...epochOf(args) }, actOptions(args)),

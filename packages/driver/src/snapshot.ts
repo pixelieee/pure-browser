@@ -191,13 +191,16 @@ export function renderAXTree(nodes: AXNode[], options: RenderOptions): string[] 
       for (const child of children) walk(child, depth, parentName);
       return;
     }
-    const shown = role === "Iframe" ? "iframe" : DATE_ROLES.has(role) ? role.toLowerCase() : role;
+    const value = clean(node.value?.value);
+    // Chrome exposes <input type=file> as a button whose value is the chosen file ("No file chosen" before);
+    // no other button has a value. Shown as "file" so an agent knows to use upload, with what it holds.
+    const file = role === "button" && value !== "";
+    const shown = role === "Iframe" ? "iframe" : DATE_ROLES.has(role) ? role.toLowerCase() : file ? "file" : role;
     const parts = [focusable && !interactive ? role || "generic" : shown];
     if (name) parts.push(quote(clip(name, 120)));
     if ((interactive || focusable) && node.backendDOMNodeId !== undefined) parts.push(`[ref=${options.refFor(node.backendDOMNodeId)}]`);
     parts.push(...flags(node, role));
-    const value = clean(node.value?.value);
-    if (VALUE_ROLES.has(role) && value && value !== name) parts.push(`value=${quote(clip(value, 80))}`);
+    if ((VALUE_ROLES.has(role) || file) && value && value !== name) parts.push(`value=${quote(clip(value, 80))}`);
     // A native <select> (combobox over a MenuListPopup): its options go on the same line, without refs, since
     // they are chosen with `select` and their [selected] state repeats value=.
     const menu = role === "combobox" ? children.find((child) => clean(child.role?.value) === "MenuListPopup") : undefined;
