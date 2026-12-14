@@ -44,11 +44,36 @@ export function outsideReason(command: string, allowed: string[]): string | unde
   return undefined;
 }
 
-interface ProcessRow {
+/** A process as the fence sees it. `started` orders processes by start time (any monotonic unit), when known. */
+export interface ProcessRow {
   pid: number;
   ppid: number;
   name: string;
   command: string;
+  started?: number;
+}
+
+/**
+ * The processes under `root`. Windows reuses process ids and never updates a parent id, so a process whose parent
+ * died long ago can name a pid that now belongs to someone else (our first guard killed another program's helper
+ * this way). A real child starts after its parent; one that started before is not counted as its child.
+ */
+export function descendants(rows: ProcessRow[], root: number): ProcessRow[] {
+  const byPid = new Map(rows.map((row) => [row.pid, row]));
+  const children = new Map<number, ProcessRow[]>();
+  for (const row of rows) {
+    const parent = byPid.get(row.ppid);
+    if (parent?.started !== undefined && row.started !== undefined && row.started < parent.started) continue;
+    children.set(row.ppid, [...(children.get(row.ppid) ?? []), row]);
+  }
+  const found: ProcessRow[] = [];
+  const stack = [...(children.get(root) ?? [])];
+  while (stack.length) {
+    const row = stack.pop() as ProcessRow;
+    found.push(row);
+    stack.push(...(children.get(row.pid) ?? []));
+  }
+  return found;
 }
 
 async function processes(): Promise<ProcessRow[]> {
@@ -59,12 +84,18 @@ async function processes(): Promise<ProcessRow[]> {
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress",
+        "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,@{n='Started';e={$_.CreationDate.ToFileTimeUtc()}} | ConvertTo-Json -Compress",
       ],
       { maxBuffer: 64 << 20, windowsHide: true },
     );
-    const rows = JSON.parse(stdout) as { ProcessId: number; ParentProcessId: number; Name: string; CommandLine: string | null }[];
-    return rows.map((row) => ({ pid: row.ProcessId, ppid: row.ParentProcessId, name: row.Name, command: row.CommandLine ?? "" }));
+    const rows = JSON.parse(stdout) as { ProcessId: number; ParentProcessId: number; Name: string; CommandLine: string | null; Started: number }[];
+    return rows.map((row) => ({
+      pid: row.ProcessId,
+      ppid: row.ParentProcessId,
+      name: row.Name,
+      command: row.CommandLine ?? "",
+      started: row.Started,
+    }));
   }
   const { stdout } = await run("ps", ["-A", "-o", "pid=,ppid=,comm=,args="], { maxBuffer: 64 << 20 });
   return stdout
@@ -88,13 +119,8 @@ export function watchFence(root: number, allowed: string[], onEscape: (command: 
   const poll = async () => {
     if (stopped) return;
     try {
-      const rows = await processes();
-      const children = new Map<number, ProcessRow[]>();
-      for (const row of rows) children.set(row.ppid, [...(children.get(row.ppid) ?? []), row]);
-      const stack = [...(children.get(root) ?? [])];
-      while (stack.length && !stopped) {
-        const row = stack.pop() as ProcessRow;
-        stack.push(...(children.get(row.pid) ?? []));
+      for (const row of descendants(await processes(), root)) {
+        if (stopped) return;
         if (UNJUDGED.has(row.name)) continue;
         const reason = outsideReason(row.command, allowed);
         if (reason) {

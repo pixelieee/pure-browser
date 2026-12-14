@@ -10,6 +10,7 @@ import {
   TASKS,
   compare,
   contrasts,
+  descendants,
   directHttp,
   fisherExact,
   instructionsFor,
@@ -337,6 +338,31 @@ describe("fence", () => {
       ["ps -ef | grep node", "other processes"],
     ];
     for (const [command, reason] of cases) assert.equal(outsideReason(command, allowed), reason, command);
+  });
+
+  test("a process whose parent id was reused is not counted as a child", () => {
+    const rows = [
+      { pid: 10, ppid: 1, name: "node.exe", command: "agent", started: 100 },
+      { pid: 11, ppid: 10, name: "bash.exe", command: "ls", started: 110 },
+      { pid: 12, ppid: 11, name: "grep.exe", command: "grep x", started: 120 },
+      // Started long before pid 10 existed: its own parent died, and 10 was reused.
+      { pid: 13, ppid: 10, name: "copilotapp.exe", command: "crashpad-handler", started: 5 },
+    ];
+    assert.deepEqual(
+      descendants(rows, 10)
+        .map((row) => row.pid)
+        .sort(),
+      [11, 12],
+    );
+    assert.deepEqual(
+      descendants(
+        rows.map(({ started, ...row }) => row),
+        10,
+      )
+        .map((row) => row.pid)
+        .sort(),
+      [11, 12, 13],
+    );
   });
 
   test("an agent's package root is its node_modules entry", () => {
