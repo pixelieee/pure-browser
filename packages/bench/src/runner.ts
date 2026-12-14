@@ -69,6 +69,8 @@ export interface Episode {
   ms: number;
   exitCode: number | null;
   timedOut: boolean;
+  /** The model provider failed and ended the episode; comparisons leave it out (see Trace.providerError). */
+  providerError?: string;
 }
 
 /** Options for runEpisodes. */
@@ -223,11 +225,12 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
         ms,
         exitCode: result.code,
         timedOut: result.timedOut,
+        ...(trace.providerError ? { providerError: trace.providerError } : {}),
       };
       episodes.push(episode);
       await writeFile(join(dir, "episode.json"), JSON.stringify(episode, null, 2));
       options.log(
-        `${episode.success ? "PASS" : "FAIL"} ${task.id} #${run}  ${episode.webhandCalls} calls  ${Math.round(ms / 1000)} s  ${episode.inputTokens + episode.outputTokens} tok${episode.otherCommands.length ? `  +${episode.otherCommands.length} other commands` : ""}${episode.note ? `  (${episode.note})` : ""}`,
+        `${episode.success ? "PASS" : "FAIL"} ${task.id} #${run}  ${episode.webhandCalls} calls  ${Math.round(ms / 1000)} s  ${episode.inputTokens + episode.outputTokens} tok${episode.otherCommands.length ? `  +${episode.otherCommands.length} other commands` : ""}${episode.note ? `  (${episode.note})` : ""}${episode.providerError ? `  [provider error: ${episode.providerError}]` : ""}`,
       );
     }
   }

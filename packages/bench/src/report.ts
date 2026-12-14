@@ -19,12 +19,14 @@ export async function rescore(runDir: string): Promise<Episode[]> {
     const dir = join(runDir, `${episode.task}-${episode.run}`);
     const state = JSON.parse(await readFile(join(dir, "server-state.json"), "utf8")) as FixtureState;
     let answer = "";
+    let providerError: string | undefined;
     try {
-      answer = agent.parse(await readFile(join(dir, "transcript.jsonl"), "utf8")).answer;
+      ({ answer, providerError } = agent.parse(await readFile(join(dir, "transcript.jsonl"), "utf8")));
     } catch {
       // An unreadable transcript has no answer, as when the run recorded it.
     }
-    const next = { ...episode, ...judge(task, state, answer, episode.timedOut) };
+    const { providerError: _, ...rest } = episode;
+    const next: Episode = { ...rest, ...judge(task, state, answer, episode.timedOut), ...(providerError ? { providerError } : {}) };
     rescored.push(next);
     await writeFile(join(dir, "episode.json"), JSON.stringify(next, null, 2));
   }
@@ -50,25 +52,31 @@ const extra = (episode: Episode) => episode.extraWrites > 0;
 const offTool = (episode: Episode) => (episode.otherCommands?.length ?? 0) > 0;
 
 /** One row per task, agent and condition: the comparison the evaluation reports, with 95% Wilson intervals. */
-export function compare(episodes: Episode[]): string {
+export function compare(all: Episode[]): string {
+  const episodes = all.filter((episode) => !episode.providerError);
+  const failed = groupBy(
+    all.filter((episode) => episode.providerError),
+    (episode) => [episode.task, episode.agent, episode.model, condition(episode)].join("\t"),
+  );
   const rows = [...groupBy(episodes, (episode) => [episode.task, episode.agent, episode.model, condition(episode)].join("\t"))].map(([key, list]) => {
     const [task, agent, model, name] = key.split("\t");
     const passed = count(list, (episode) => episode.success);
     const [low, high] = wilson(passed, list.length);
-    return `| ${task} | ${agent} (${model}) | ${name} | ${passed}/${list.length} (${percent(low)}–${percent(high)}%) | ${count(list, extra)}/${list.length} | ${list.reduce((sum, episode) => sum + episode.extraWrites, 0)} | ${count(list, (episode) => episode.silentFailure)} | ${count(list, offTool)} | ${mean(list.map((episode) => episode.webhandCalls)).toFixed(1)} | ${Math.round(mean(list.map((episode) => episode.inputTokens + episode.outputTokens)))} | ${(mean(list.map((episode) => episode.ms)) / 1000).toFixed(0)} |`;
+    return `| ${task} | ${agent} (${model}) | ${name} | ${passed}/${list.length} (${percent(low)}–${percent(high)}%) | ${count(list, extra)}/${list.length} | ${list.reduce((sum, episode) => sum + episode.extraWrites, 0)} | ${count(list, (episode) => episode.silentFailure)} | ${count(list, offTool)} | ${mean(list.map((episode) => episode.webhandCalls)).toFixed(1)} | ${Math.round(mean(list.map((episode) => episode.inputTokens + episode.outputTokens)))} | ${(mean(list.map((episode) => episode.ms)) / 1000).toFixed(0)} | ${failed.get(key)?.length ?? 0} |`;
   });
   return [
-    "| task | agent | condition | passed (95% CI) | episodes with extra writes | extra writes | silent failures | episodes off the tool | webhand calls | tokens | seconds |",
-    "|---|---|---|---|---|---|---|---|---|---|---|",
+    "| task | agent | condition | passed (95% CI) | episodes with extra writes | extra writes | silent failures | episodes off the tool | webhand calls | tokens | seconds | left out: provider error |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ...rows,
   ].join("\n");
 }
 
 /**
  * Full reports against each ablation, per task, for each agent and for both pooled: the difference in success and in
- * episodes with extra writes (full minus ablated, in points) with Fisher's exact p.
+ * episodes with extra writes (full minus ablated, in points) with Fisher's exact p. Provider failures are left out.
  */
-export function contrasts(episodes: Episode[]): string {
+export function contrasts(all: Episode[]): string {
+  const episodes = all.filter((episode) => !episode.providerError);
   const rows: string[] = [];
   const scopes = [...groupBy(episodes, (episode) => episode.agent), ["both", episodes] as const];
   for (const [task, ofTask] of groupBy(episodes, (episode) => episode.task))

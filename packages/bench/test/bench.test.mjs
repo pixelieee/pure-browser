@@ -4,7 +4,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { TASKS, contrasts, fisherExact, pi, pure, runEpisodes, summarize, wilson } from "../dist/index.js";
+import { TASKS, compare, contrasts, fisherExact, pi, pure, runEpisodes, summarize, wilson } from "../dist/index.js";
 
 const empty = () => ({ logins: [], orders: [], settings: [], deleted: [], frameMessages: [], uploads: [] });
 const task = (id) => TASKS.find((candidate) => candidate.id === id);
@@ -87,6 +87,42 @@ describe("transcripts", () => {
       inputTokens: 1000,
       outputTokens: 40,
     });
+  });
+
+  test("provider failures are recognized in both agents, and a recovered one is not", () => {
+    const failed = (reason) => ({
+      type: "message_end",
+      message: { role: "assistant", content: [], stopReason: reason, errorMessage: "Connection error." },
+    });
+    const ok = { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Done" }], stopReason: "stop" } };
+    const join = (events) => events.map((event) => JSON.stringify(event)).join("\n");
+    assert.equal(pi.parse(join([ok, failed("error")])).providerError, "Connection error.");
+    assert.equal(pi.parse(join([failed("error"), ok])).providerError, undefined);
+    const stalled = join([
+      { seq: 1, event: { type: "tool_call", input: { command: "webhand snapshot" } } },
+      { type: "error", message: "ark: the stream stalled" },
+    ]);
+    assert.equal(pure.parse(stalled).providerError, "ark: the stream stalled");
+  });
+
+  test("comparisons leave out provider failures and count them", () => {
+    const episode = (providerError) => ({
+      task: "t",
+      agent: "pi",
+      model: "m",
+      ablate: "",
+      success: !providerError,
+      extraWrites: 0,
+      silentFailure: false,
+      otherCommands: [],
+      webhandCalls: 1,
+      inputTokens: 1,
+      outputTokens: 1,
+      ms: 1000,
+      ...(providerError ? { providerError } : {}),
+    });
+    const text = compare([episode(), episode(), episode("stalled")]);
+    assert.match(text, /\| t \| pi \(m\) \| full \| 2\/2 .*\| 1 \|$/m);
   });
 
   test("the summary has one row per task", () => {

@@ -61,6 +61,11 @@ With n episodes per condition (n ≥ 30 per agent before any claim):
   with success not lower by more than 5 points, on both agents.
 - **No claim**: a difference under 5 points, or one agent only. Report it as such.
 - Token cost is reported, not gated: reports are longer, but they may save snapshot calls.
+- **Provider failures are left out and rerun** (added 2026-12-14, during the full runs and before any result of
+  them was compiled). An episode that ended because the model provider failed (a stream that stalled for 120 s, a
+  connection refused after the agent's own retries) says nothing about the agent or the tool. `report` leaves it out
+  and counts it per cell, and the cell is topped up with new episodes of the same task to reach n. Timeouts of the
+  whole episode (420 s) stay in as failures.
 
 ## Results
 

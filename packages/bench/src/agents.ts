@@ -10,6 +10,11 @@ export interface Trace {
   turns: number;
   inputTokens: number;
   outputTokens: number;
+  /**
+   * Set when the episode ended because the model provider failed (a stalled stream, a refused connection after the
+   * agent's own retries), not because of anything the agent decided. Such episodes are left out of comparisons.
+   */
+  providerError?: string;
 }
 
 /** An agent the bench can drive. */
@@ -78,8 +83,17 @@ export const pi: AgentAdapter = {
         const args = event.args as { command?: string } | undefined;
         if (args?.command) trace.commands.push(args.command);
       } else if (event.type === "message_end") {
-        const message = event.message as { role: string; content: PiContent[]; usage?: { input: number; output: number; cacheRead: number } };
+        const message = event.message as {
+          role: string;
+          content: PiContent[];
+          usage?: { input: number; output: number; cacheRead: number };
+          stopReason?: string;
+          errorMessage?: string;
+        };
         if (message.role !== "assistant") continue;
+        // Only the last assistant message decides: pi retries failed calls itself, and a later success clears it.
+        if (message.stopReason === "error") trace.providerError = message.errorMessage ?? "provider error";
+        else delete trace.providerError;
         trace.turns++;
         trace.inputTokens += (message.usage?.input ?? 0) + (message.usage?.cacheRead ?? 0);
         trace.outputTokens += message.usage?.output ?? 0;
@@ -124,6 +138,8 @@ export const pure: AgentAdapter = {
   parse(stdout) {
     const trace: Trace = { answer: "", commands: [], turns: 0, inputTokens: 0, outputTokens: 0 };
     for (const record of lines(stdout)) {
+      // pure ends with a top-level error record when the provider fails, and with a done event otherwise.
+      if (record.type === "error" && typeof record.message === "string") trace.providerError = record.message;
       const event = record.event as
         | { type?: string; input?: { command?: string }; result?: string; turns?: number; usage?: Record<string, number> }
         | undefined;
