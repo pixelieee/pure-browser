@@ -99,7 +99,8 @@ describe("ExtensionTransport", () => {
         }),
       );
       socket.send(JSON.stringify({ type: "cdp_event", tabId: 3, sessionId: "CHILD", method: "Network.requestWillBeSent", params: {} }));
-      await new Promise((resolve) => setImmediate(resolve));
+      // Events cross a real socket: wait for both before using the child session they announce.
+      for (let tries = 0; events.length < 2 && tries < 200; tries++) await new Promise((resolve) => setTimeout(resolve, 10));
       await transport.send("CHILD", "DOM.enable");
       assert.deepEqual(requests.at(-1).params, { tabId: 3, sessionId: "CHILD", method: "DOM.enable", params: {} });
       assert.deepEqual(
