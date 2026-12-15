@@ -65,14 +65,27 @@ export async function ensureDaemon(options: ClientOptions): Promise<DaemonState>
   const main = fileURLToPath(new URL("./main.js", import.meta.url));
   const nonce = randomBytes(8).toString("hex");
   const args = [main, "daemon", "--session", options.session, "--browser", options.browser, "--nonce", nonce, "--log", files.log];
-  startDetached(process.execPath, args, { ...process.env, WEBHAND_HOME: options.home });
-  const deadline = Date.now() + 15_000;
+  const launcher = await startDetached(process.execPath, args, { ...process.env, WEBHAND_HOME: options.home });
+  if (launcher.failed) throw new WebhandError("NOT_CONNECTED", `Could not start the webhand daemon: ${launcher.failed}`);
+  // The wait starts once the launcher is done: on a loaded machine PowerShell alone can take seconds.
+  const deadline = Date.now() + START_MS;
   while (Date.now() < deadline) {
     const state = await readState(files.state);
     if (state && state.nonce === nonce && (await healthy(state))) return state;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  throw new WebhandError("NOT_CONNECTED", `The webhand daemon did not start. See ${files.log}.`);
+  throw new WebhandError("NOT_CONNECTED", await notStarted(files.log));
+}
+
+const START_MS = 15_000;
+
+/** Why a daemon did not start, with the end of its log, so the caller need not go looking for the file. */
+export async function notStarted(log: string): Promise<string> {
+  const text = await readFile(log, "utf8").catch(() => undefined);
+  const head = `The webhand daemon did not start within ${START_MS / 1000} s`;
+  if (text === undefined) return `${head}, and its process wrote no log (${log}); the machine may be overloaded. Retry the command.`;
+  const tail = text.trimEnd().split(/\r?\n/).slice(-8).join("\n").slice(-1500);
+  return tail ? `${head}. Its log (${log}) ends:\n${tail}` : `${head}; its log (${log}) is empty. Retry the command.`;
 }
 
 /**
@@ -80,20 +93,51 @@ export async function ensureDaemon(options: ClientOptions): Promise<DaemonState>
  * every inheritable handle, including this process's stdout pipe, so a caller that waits for that pipe to close (an
  * agent's shell tool) would wait for the daemon's whole life. Start-Process creates the daemon without inheritance.
  */
-function startDetached(file: string, args: string[], env: NodeJS.ProcessEnv): void {
+async function startDetached(file: string, args: string[], env: NodeJS.ProcessEnv): Promise<{ failed?: string }> {
   if (process.platform !== "win32") {
-    spawn(file, args, { detached: true, stdio: "ignore", env }).unref();
-    return;
+    const child = spawn(file, args, { detached: true, stdio: "ignore", env });
+    child.unref();
+    return await new Promise((resolve) => {
+      child.once("spawn", () => resolve({}));
+      child.once("error", (error) => resolve({ failed: error.message }));
+    });
   }
   const literal = (text: string) => `'${text.replaceAll("'", "''")}'`;
   const argument = (text: string) => literal(/[\s"]/.test(text) ? `"${text.replaceAll('"', '\\"')}"` : text);
   const script = `Start-Process -FilePath ${literal(file)} -ArgumentList @(${args.map(argument).join(",")}) -WindowStyle Hidden`;
   const encoded = Buffer.from(script, "utf16le").toString("base64");
-  spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded], {
-    stdio: "ignore",
+  // PowerShell itself is waited for (its stderr says why a launch failed); the daemon it starts holds none of our handles.
+  const launcher = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded], {
+    stdio: ["ignore", "ignore", "pipe"],
     windowsHide: true,
     env,
-  }).unref();
+  });
+  let stderr = "";
+  launcher.stderr.on("data", (chunk: Buffer) => {
+    stderr += chunk.toString("utf8");
+  });
+  return await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      launcher.kill();
+      resolve({ failed: "PowerShell did not start the daemon within 60 s" });
+    }, 60_000);
+    launcher.once("error", (error) => {
+      clearTimeout(timer);
+      resolve({ failed: `could not run PowerShell: ${error.message}` });
+    });
+    // "exit", not "close": should the daemon ever hold the stderr pipe, waiting for it to close would wait for the daemon.
+    launcher.once("exit", (code) => {
+      clearTimeout(timer);
+      setTimeout(
+        () => {
+          launcher.stderr.destroy();
+          const reason = stderr.trim().split(/\r?\n/)[0];
+          resolve(code === 0 ? {} : { failed: reason || `PowerShell exited with code ${code}` });
+        },
+        code === 0 ? 0 : 200,
+      );
+    });
+  });
 }
 
 /** Runs one command on a daemon. */

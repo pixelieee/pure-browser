@@ -17,6 +17,7 @@ import {
   formatReport,
   isDaemonOf,
   jsonSchema,
+  notStarted,
   parseArgv,
   runDaemon,
   stopDaemon,
@@ -234,6 +235,23 @@ describe("daemon start", () => {
       assert.match(output, /session: pipe/);
     } finally {
       await new Promise((resolve) => spawn(process.execPath, [main, "stop"], { env, stdio: "ignore" }).on("close", resolve));
+      await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+  });
+});
+
+describe("daemon start failures", () => {
+  test("the error carries the end of the daemon's log, or says there is none", async () => {
+    const home = await mkdtemp(join(tmpdir(), "webhand-start-"));
+    try {
+      const log = join(home, "daemon-x.log");
+      assert.match(await notStarted(log), /wrote no log .*daemon-x\.log.*Retry/);
+      await writeFile(log, `${Array.from({ length: 20 }, (_, n) => `line ${n}`).join("\n")}\nError: Chrome not found\n`);
+      const message = await notStarted(log);
+      assert.match(message, /ends:\n/);
+      assert.match(message, /Error: Chrome not found$/);
+      assert.doesNotMatch(message, /line 5\b/);
+    } finally {
       await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
