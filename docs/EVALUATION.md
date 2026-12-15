@@ -26,7 +26,10 @@ what the agent is told without asking.
 
 Two agents with different loops, both on Volcengine Ark models: pi (`glm-5.3-flash`) and pure
 (`deepseek-v4.1-flash`). Small, fast models on purpose: they are what people run in loops, and they leave room to
-see a difference.
+see a difference. The agent instructions reach pi through `--append-system-prompt` and pure at the top of the task
+message: the pure build used (0.1.0, 2026-12-12) has only `--system`, which would replace its prompt. pure has had
+`--append-system-prompt` since pixelieee/pure-agent#142; the runner should use it once the bench moves to a build
+that has it.
 
 ## Tasks
 
