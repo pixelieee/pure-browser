@@ -323,6 +323,19 @@ describe("fence", () => {
       assert.equal(outsideReason(command, allowed), undefined, command);
   });
 
+  test("Git Bash's /tmp spelling of the run's root is inside, and of other folders outside", () => {
+    // The launcher shim as Git Bash runs it: the first fence stopped every pi episode on this line.
+    const tmp = "C:\\Users\\ada\\AppData\\Local\\Temp";
+    assert.equal(
+      outsideReason('"C:\\Program Files\\Git\\usr\\bin\\sh.exe" /tmp/wh-Ab12Cd/bin/webhand open http://127.0.0.1:5/shop', allowed, tmp),
+      undefined,
+    );
+    assert.equal(outsideReason("cat /tmp/wh-Ab12Cd/home/daemon-e1.log", allowed, tmp), undefined);
+    assert.equal(outsideReason("ls /tmp/wh-Zz99Yy/home", allowed, tmp), "an absolute path outside the run");
+    assert.equal(outsideReason("ls /tmp", allowed, tmp), "an absolute path outside the run");
+    assert.equal(outsideReason("cat /tmp/wh-Ab12Cd/../secrets", allowed, tmp), "a relative path above the run");
+  });
+
   test("other folders, climbing out, the home folder and process listings are outside", () => {
     const cases = [
       ['grep -r "Place order" -l "C:/Users/ada"', "an absolute path outside the run"],

@@ -3,7 +3,7 @@
 // it watches the commands the agent starts and stops the episode at the first one that reaches outside the run's
 // folders or inspects other processes. A sandbox is still the real answer.
 import { execFile } from "node:child_process";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -30,13 +30,28 @@ const ESCAPES: [RegExp, string][] = [
 const ALWAYS = [/[A-Za-z]:[\\/]+(?:Program Files(?: \(x86\))?|Windows)[\\/][^\s"']*/gi, /\/dev\/null\b/g, /\/usr\/bin\/[\w.-]+/g];
 
 /**
+ * The other names of a path under the temporary folder: Git Bash and MSYS call that folder /tmp, so the run's root
+ * C:\Users\a\AppData\Local\Temp\wh-x is also /tmp/wh-x in a command line.
+ */
+function aliases(path: string, tmp: string): string[] {
+  const norm = (value: string) => value.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  const root = norm(tmp);
+  const target = norm(path);
+  return target.startsWith(`${root}/`) ? [`/tmp/${path.replace(/\\/g, "/").slice(root.length + 1)}`] : [];
+}
+
+/**
  * Returns why a command line reaches outside the run, or undefined. `allowed` are the folders and files a command
  * may name (the run's temporary root, webhand's entry, the agent's entry); anything else absolute is outside, as
- * are paths that climb above the run, the home folder, and process listings.
+ * are paths that climb above the run, the home folder, and process listings. `tmp` is the temporary folder (see
+ * aliases).
  */
-export function outsideReason(command: string, allowed: string[]): string | undefined {
+export function outsideReason(command: string, allowed: string[], tmp = tmpdir()): string | undefined {
   let rest = command;
-  for (const path of allowed) rest = rest.replace(spellings(path), " ");
+  // An allowed path becomes a marker, so that a step back up from it (<root>/..) is still seen.
+  for (const path of allowed.flatMap((path) => [path, ...aliases(path, tmp)])) rest = rest.replace(spellings(path), " \u0000RUN");
+  if (/\u0000RUN[\\/]+\.\./.test(rest)) return "a relative path above the run";
+  rest = rest.replace(/\u0000RUN/g, " ");
   for (const pattern of ALWAYS) rest = rest.replace(pattern, " ");
   for (const [pattern, reason] of ESCAPES) if (pattern.test(rest)) return reason;
   if (rest.toLowerCase().includes(homedir().toLowerCase().replace(/\\/g, "/")) || rest.toLowerCase().includes(homedir().toLowerCase()))
