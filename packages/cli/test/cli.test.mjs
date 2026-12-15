@@ -118,6 +118,27 @@ describe("report text", () => {
     const ok = { ...effects, writes: [{ ...effects.writes[0], status: 201 }] };
     assert.match(formatEffects(ok).join("\n"), /-> 201 \[9\]$/);
   });
+
+  test("a beacon is reported apart from writes, without advice", () => {
+    const beacon = (n, state = "pending") => ({ method: "POST", url: `https://stats.test/e${n}`, state, requestId: String(n), beacon: true });
+    const effects = {
+      opened: [],
+      reads: 0,
+      writes: [
+        beacon(1),
+        { method: "POST", url: "https://shop.test/api/orders", state: "finished", status: 201, requestId: "2" },
+        beacon(3),
+        beacon(4),
+      ],
+    };
+    const lines = formatEffects(effects);
+    assert.deepEqual(lines, [
+      "write: POST https://shop.test/api/orders -> 201 [2]",
+      "beacon: POST https://stats.test/e1 -> sent [1]",
+      "beacon: POST https://stats.test/e3 -> sent [3]",
+      "beacon: … 1 more",
+    ]);
+  });
 });
 
 describe("daemon", () => {

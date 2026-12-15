@@ -20,6 +20,7 @@ const INSTRUCTIONS = [
   "Every action reports its outcome: ok with effects (navigation, write requests with status, opened pages, dialogs) and the visible page changes,",
   "or an error with outcome not_applied (nothing happened, safe to retry), or unknown (check the page before retrying).",
   "A `write:` line means the page sent a state-changing request (POST/PUT/PATCH/DELETE); do not repeat the action blindly.",
+  "A `beacon:` line is a fire-and-forget ping (usually analytics) the page sent on its own, not a change you made.",
 ].join(" ");
 
 /** Serves MCP on stdin/stdout until stdin closes. */

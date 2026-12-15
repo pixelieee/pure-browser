@@ -22,7 +22,9 @@ export function formatEffects(effects: Effects | undefined, advice = true): stri
     const kind = effects.navigation.kind === "new_document" ? "new document, old refs are stale" : "same document";
     lines.push(`navigation: ${effects.navigation.from} -> ${effects.navigation.to} (${kind})`);
   }
-  for (const write of effects.writes.slice(0, MAX_LIST)) {
+  const beacons = effects.writes.filter((write) => write.beacon);
+  const writes = effects.writes.filter((write) => !write.beacon);
+  for (const write of writes.slice(0, MAX_LIST)) {
     const status =
       write.state === "finished"
         ? `${write.status ?? "?"}${advice && AMBIGUOUS_STATUS.has(write.status ?? 0) ? "; a gateway gave up, the server may still have applied it, check before retrying" : ""}`
@@ -31,7 +33,13 @@ export function formatEffects(effects: Effects | undefined, advice = true): stri
           : `no response yet${advice ? "; the server may be applying it" : ""}`;
     lines.push(`write: ${write.method} ${write.url} -> ${status} [${write.requestId}]`);
   }
-  if (effects.writes.length > MAX_LIST) lines.push(`write: … ${effects.writes.length - MAX_LIST} more`);
+  if (writes.length > MAX_LIST) lines.push(`write: … ${writes.length - MAX_LIST} more`);
+  // Beacons carry no advice: a ping the page fires on its own is not the agent's write and never a reason to retry.
+  for (const beacon of beacons.slice(0, 2)) {
+    const status = beacon.state === "finished" ? String(beacon.status ?? "?") : beacon.state === "failed" ? "no response" : "sent";
+    lines.push(`beacon: ${beacon.method} ${beacon.url} -> ${status} [${beacon.requestId}]`);
+  }
+  if (beacons.length > 2) lines.push(`beacon: … ${beacons.length - 2} more`);
   for (const page of effects.opened) lines.push(`opened: ${formatPage(page)} (now the current page; \`tab <id>\` switches back)`);
   if (effects.dialog) lines.push(`dialog: ${effects.dialog.type} ${JSON.stringify(effects.dialog.message)} (accept or dismiss it next)`);
   return lines;

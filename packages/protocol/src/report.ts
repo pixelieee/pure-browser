@@ -20,6 +20,11 @@ export interface RequestEffect {
   error?: string;
   /** Pass to `network body` to read the response. */
   requestId: string;
+  /**
+   * Sent with `navigator.sendBeacon` or `<a ping>`: fire-and-forget, nearly always analytics. Reported, apart from the
+   * page's own writes, so that an agent does not take a tracking ping for a change it made.
+   */
+  beacon?: true;
 }
 
 /** Everything observed between the start of a command's dispatch and the end of its settle window. */

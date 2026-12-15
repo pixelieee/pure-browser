@@ -1,7 +1,18 @@
 // Pure units of the driver: key and mouse input, the network log, refs, snapshot rendering and diffing.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { MODIFIERS, NetworkLog, RefTable, WebhandError, clickEvents, diffLines, keyEvents, parseChord, renderAXTree } from "../dist/index.js";
+import {
+  MODIFIERS,
+  NetworkLog,
+  RefTable,
+  WebhandError,
+  clickEvents,
+  diffLines,
+  keyEvents,
+  parseChord,
+  renderAXTree,
+  toRequestEffect,
+} from "../dist/index.js";
 import { tidy } from "../dist/snapshot.js";
 
 describe("input", () => {
@@ -115,6 +126,16 @@ describe("NetworkLog", () => {
     assert.deepEqual(
       log.busy().map((entry) => entry.url),
       ["https://a.test/"],
+    );
+  });
+
+  test("a beacon is marked as one in its effect", () => {
+    const log = new NetworkLog();
+    log.observe(sent("s", "1", "POST", "https://stats.test/e", "Ping"));
+    log.observe(sent("s", "2", "POST", "https://a.test/api/orders"));
+    assert.deepEqual(
+      log.since(0).map((entry) => toRequestEffect(entry).beacon),
+      [true, undefined],
     );
   });
 

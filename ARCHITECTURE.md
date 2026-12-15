@@ -77,6 +77,8 @@ already have the order.
 before dispatch and reports what started after the mark:
 
 - `writes`: requests other than GET/HEAD/OPTIONS, with final status or failure. Form POST navigations count.
+  Beacons (`navigator.sendBeacon`, `<a ping>`) are marked `beacon` and printed as `beacon:` lines without advice:
+  on real sites they are analytics fired by the page itself, and an agent must not take one for its own write.
 - `navigation`: `new_document` (refs are now stale) or `same_document` (pushState, hash).
 - `opened`: pages opened by this page (popups are adopted and become current).
 - `dialog`: an alert/confirm/prompt that opened. Input commands stop waiting as soon as one opens, because Chrome

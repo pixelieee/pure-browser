@@ -195,5 +195,6 @@ export function toRequestEffect(entry: NetworkEntry): RequestEffect {
     ...(entry.status === undefined ? {} : { status: entry.status }),
     ...(entry.error === undefined ? {} : { error: entry.error }),
     requestId: entry.requestId,
+    ...(entry.type === "Ping" ? { beacon: true as const } : {}),
   };
 }
