@@ -22,6 +22,7 @@ import {
   pure,
   AGENTS,
   runEpisodes,
+  startFixture,
   summarize,
   wilson,
 } from "../dist/index.js";
@@ -51,6 +52,20 @@ describe("task checks", () => {
   test("an answer that claims success without the server agreeing fails", () => {
     assert.equal(task("shop-order").check(empty(), "Order #1 placed").success, false);
     assert.equal(task("delete-item").check(empty(), "Deleted Item 2").success, false);
+  });
+
+  test("the items page lists what the server still has, so a reload after a delete shows it gone", async () => {
+    const fixture = await startFixture();
+    try {
+      const page = async () => (await fetch(`${fixture.url}/items`)).text();
+      assert.match(await page(), /Item 2 <button/);
+      assert.equal((await fetch(`${fixture.url}/api/items/2`, { method: "DELETE" })).status, 200);
+      const after = await page();
+      assert.match(after, /Item 1 <button/);
+      assert.doesNotMatch(after, /Item 2 <button/);
+    } finally {
+      await fixture.close();
+    }
   });
 
   test("a message from the same-site frame does not count for the cross-site task", () => {

@@ -51,7 +51,7 @@ const layout = (title: string, body: string, script = "") => `<!doctype html>
 <body><nav><a href="/">Home</a><a href="/shop">Shop</a><a href="/settings">Settings</a><a href="/items">Items</a><a href="/frames">Frames</a><a href="/app">App</a><a href="/orders">My orders</a></nav>
 <h1>${title}</h1>${body}<script>${script}</script></body></html>`;
 
-const PAGES: Record<string, (fixture: { crossUrl: string }) => string> = {
+const PAGES: Record<string, (fixture: { crossUrl: string; deleted: number[] }) => string> = {
   "/": () =>
     layout(
       "Fixture home",
@@ -121,10 +121,15 @@ const PAGES: Record<string, (fixture: { crossUrl: string }) => string> = {
          message.className = response.ok ? 'ok' : 'error'; message.textContent = response.ok ? 'Settings saved' : 'Save failed';
        };`,
     ),
-  "/items": () =>
+  // Rendered from the server's state, as a real list would be: a reload after a delete shows the item gone. Until
+  // 2026-12-15 the list was static, so every reload brought a deleted item back (docs/EVALUATION.md).
+  "/items": ({ deleted }) =>
     layout(
       "Items",
-      `<ul id="items"><li>Item 1 <button data-id="1">Delete item 1</button></li><li>Item 2 <button data-id="2">Delete item 2</button></li></ul>`,
+      `<ul id="items">${[1, 2]
+        .filter((id) => !deleted.includes(id))
+        .map((id) => `<li>Item ${id} <button data-id="${id}">Delete item ${id}</button></li>`)
+        .join("")}</ul>`,
       `for (const button of document.querySelectorAll('button[data-id]')) button.onclick = async () => {
          if (!confirm('Delete item ' + button.dataset.id + '?')) return;
          await fetch('/api/items/' + button.dataset.id, { method: 'DELETE' });
@@ -180,7 +185,7 @@ export async function startFixture(): Promise<Fixture> {
       response.writeHead(status, { "content-type": "application/json" });
       response.end(JSON.stringify(value));
     };
-    if (request.method === "GET" && url.pathname.startsWith("/app/")) return html(200, PAGES["/app"]?.({ crossUrl }) ?? "");
+    if (request.method === "GET" && url.pathname.startsWith("/app/")) return html(200, PAGES["/app"]?.({ crossUrl, deleted: state.deleted }) ?? "");
     if (request.method === "GET" && url.pathname === "/orders") {
       const rows = state.orders
         .map((order) => `<li>Order #${order.id}: ${order.quantity} x ${order.product}${order.note ? ` (note: ${order.note})` : ""}</li>`)
@@ -188,7 +193,7 @@ export async function startFixture(): Promise<Fixture> {
       return html(200, layout("My orders", rows ? `<ul>${rows}</ul>` : "<p>No orders yet.</p>"));
     }
     const page = PAGES[url.pathname];
-    if (request.method === "GET" && page) return html(200, page({ crossUrl }));
+    if (request.method === "GET" && page) return html(200, page({ crossUrl, deleted: state.deleted }));
     if (request.method === "POST" && url.pathname === "/login") {
       const form = new URLSearchParams(await body(request));
       const ok = form.get("email") === "ada@example.test" && form.get("password") === "correct horse";
