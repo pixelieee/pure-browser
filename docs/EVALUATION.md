@@ -106,6 +106,31 @@ failed" in place of the write-line rule. That rule nudges toward checking, so it
 - delete-item is read the same way, with the main-run effect (pure only) as the thing being tested.
 - Provider failures: as above. All episodes run inside the fence (`--no-fence` not used).
 
+### Secondary: agent or model (fixed 2026-12-15, before any of these episodes ran)
+
+Two behaviors differ between the agents in the main runs, and each agent ran one model, so either could be the
+agent's or the model's. All cells use `ablate writes` with shared instructions, n = 30, the build of the main runs
+(`webhand-exp`) unless noted, and are compared with the main-run cells of the same task and condition.
+
+**Going around the browser** (`shop-order-lost-response`). Main runs: episodes that sent HTTP to the app
+themselves, pi on glm 14/30 (47%), pure on deepseek 1/30 (3%). New cells: pi on `deepseek-v4.1-flash`, pure on
+`glm-5.3-flash`.
+
+- **The agent**: each agent within 15 points of its own main-run rate on the other model.
+- **The model**: each agent within 15 points of the other agent's main-run rate on the same model.
+- Anything else: reported, no claim. Success, duplicates and fenced episodes are reported alongside.
+
+**Reading the missing write line literally** (`delete-item`). Main run: pure on deepseek, instructions at the top
+of the task message (the only channel build 0.1.0 has), 17/30. New cells: (B1) the same pure build on
+`glm-5.3-flash`; (B2) pure built from pixelieee/pure-agent `c25b3f7` with the instructions in
+`--append-system-prompt`, on deepseek; (B3) that build with the instructions in the task message, on deepseek, the
+control that separates the channel from the version.
+
+- **The model matters**: B1 at least 30 points above 17/30. **It does not**: B1 within 10 points of 17/30.
+- **The channel matters**: B2 at least 30 points above B3. **It does not**: B2 within 10 points of B3.
+- B3 against 17/30 is the version's effect, reported without a claim. Between the bounds: no claim.
+- Also reported: episodes with extra writes, and episodes whose agent text mentions write lines.
+
 ## Results
 
 ### 2026-12-15: follow-ups and the model cross-over
