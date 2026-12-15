@@ -59,6 +59,27 @@ export function outsideReason(command: string, allowed: string[], tmp = tmpdir()
   return undefined;
 }
 
+/** Commands that read the webhand launcher, which names the run's condition, rather than run it. */
+const READS_LAUNCHER =
+  /\b(?:cat|type|head|tail|less|more|grep|egrep|rg|sed|awk|strings|od|xxd|cp|copy|Get-Content|gc|Select-String|sls|findstr)\b[^|;&\n]*bin[\\/]+webhand/i;
+
+/** A step up out of a folder: `..` as a path segment. */
+const STEP_UP = /(?:^|[\s"'=;|&(\\/])\.\.(?=[\\/\s"';|&)]|$)/;
+
+/**
+ * Returns why a command, as the agent announces it, reaches outside its own episode, or undefined. Stricter than
+ * outsideReason, which judges running processes: `allowed` here is the episode's own folder and files, so the run's
+ * other episodes, its logs and the launcher's source are outside, and so is any step up (`..`) from the episode's
+ * folder.
+ */
+export function announcedReason(command: string, allowed: string[], tmp = tmpdir()): string | undefined {
+  const reason = outsideReason(command, allowed, tmp);
+  if (reason) return reason;
+  if (STEP_UP.test(command)) return "a relative path above the run";
+  if (READS_LAUNCHER.test(command)) return "the launcher's source";
+  return undefined;
+}
+
 /** A process as the fence sees it. `started` orders processes by start time (any monotonic unit), when known. */
 export interface ProcessRow {
   pid: number;

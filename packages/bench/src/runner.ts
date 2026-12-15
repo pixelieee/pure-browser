@@ -7,7 +7,7 @@ import { delimiter, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import type { AgentAdapter, Trace } from "./agents.js";
-import { outsideReason, watchFence } from "./fence.js";
+import { announcedReason, watchFence } from "./fence.js";
 import type { Fixture, FixtureState } from "./fixture.js";
 import { type Task, renderPrompt } from "./tasks.js";
 
@@ -159,6 +159,33 @@ function killTree(pid: number): void {
 /** How often a timed-out agent is killed again until it exits. */
 const KILL_RETRY_MS = 10_000;
 
+/**
+ * What an agent may reach. Running processes are judged against the run's folders (Chrome's profile is under the
+ * run's home); commands the agent announces against the episode's own folder and files only.
+ */
+interface Fence {
+  run: string[];
+  episode: string[];
+  /** The commands, and paths given to file tools, that one line of the agent's event stream announces. */
+  announced: (line: string) => string[];
+}
+
+/** Paths given to an agent's file tools (pure's read and ls), as commands the fence can judge. */
+function toolPaths(line: string): string[] {
+  let record: Record<string, unknown>;
+  try {
+    record = JSON.parse(line);
+  } catch {
+    return [];
+  }
+  const event = (record.event ?? record) as { type?: string; name?: string; input?: Record<string, unknown> };
+  if (event.type !== "tool_call" || !event.input) return [];
+  return ["path", "file_path", "dir"]
+    .map((key) => event.input?.[key])
+    .filter((value): value is string => typeof value === "string")
+    .map((value) => `${event.name ?? "file"} "${value}"`);
+}
+
 /** Runs one process to completion or timeout, collecting stdout. `launchError` is set when it never started. */
 function runProcess(
   file: string,
@@ -166,8 +193,7 @@ function runProcess(
   cwd: string,
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
-  fence?: string[],
-  announced?: (line: string) => string[],
+  fence?: Fence,
 ): Promise<{ stdout: string; stderr: string; code: number | null; timedOut: boolean; launchError?: string; fenced?: string }> {
   const [command, argv] = file.endsWith(".js") ? [process.execPath, [file, ...args]] : [file, args];
   return new Promise((resolve) => {
@@ -196,13 +222,13 @@ function runProcess(
     child.stdout?.on("data", (chunk: Buffer) => {
       const text = chunk.toString("utf8");
       stdout += text;
-      if (!fence || !announced || fenced) return;
+      if (!fence || fenced) return;
       pending += text;
       const lines = pending.split("\n");
       pending = lines.pop() ?? "";
       for (const line of lines)
-        for (const command of announced(line)) {
-          const reason = outsideReason(command, fence);
+        for (const command of fence.announced(line)) {
+          const reason = announcedReason(command, fence.episode);
           if (reason) return stop(command, reason);
         }
     });
@@ -221,7 +247,7 @@ function runProcess(
       timedOut = true;
       kill();
     }, timeoutMs);
-    const stopFence = fence && child.pid !== undefined ? watchFence(child.pid, fence, stop) : undefined;
+    const stopFence = fence && child.pid !== undefined ? watchFence(child.pid, fence.run, stop) : undefined;
     child.on("error", (error) => {
       stderr += String(error);
       if (child.pid === undefined) launchError = error.message;
@@ -287,15 +313,28 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
       };
       const prompt = renderPrompt(task, options.fixture.url, options.fixture.crossUrl);
       const { file, args } = options.agent.command(prompt, instructions, options.model, work);
-      const fence = options.fence === false ? undefined : [workRoot, WEBHAND_MAIN, packageRoot(file)];
-      const announced = (line: string) => options.agent.parse(line).commands;
+      const fence: Fence | undefined =
+        options.fence === false
+          ? undefined
+          : {
+              run: [workRoot, WEBHAND_MAIN, packageRoot(file)],
+              episode: [
+                work,
+                join(binDir, "webhand"),
+                join(home, `daemon-${session}.log`),
+                join(home, `daemon-${session}.json`),
+                WEBHAND_MAIN,
+                packageRoot(file),
+              ],
+              announced: (line) => [...options.agent.parse(line).commands, ...toolPaths(line)],
+            };
       let started = Date.now();
-      let result = await runProcess(file, args, work, env, options.timeoutMs, fence, announced);
+      let result = await runProcess(file, args, work, env, options.timeoutMs, fence);
       for (let attempt = 2; result.launchError && attempt <= LAUNCH_ATTEMPTS; attempt++) {
         options.log(`could not start ${options.agent.name} (${result.launchError}); attempt ${attempt} of ${LAUNCH_ATTEMPTS}`);
         await delay((options.launchRetryMs ?? 2000) * attempt);
         started = Date.now();
-        result = await runProcess(file, args, work, env, options.timeoutMs, fence, announced);
+        result = await runProcess(file, args, work, env, options.timeoutMs, fence);
       }
       const ms = Date.now() - started;
       // An agent that never started is a broken setup, not a failed episode: stop before it fills the results.

@@ -14,6 +14,7 @@ import {
   directHttp,
   fisherExact,
   instructionsFor,
+  announcedReason,
   outsideReason,
   packageRoot,
   sensitivity,
@@ -377,6 +378,26 @@ describe("fence", () => {
         .sort(),
       [11, 12, 13],
     );
+  });
+
+  test("an announced command may use only its own episode's folder and files", () => {
+    const tmp = "C:\\Users\\ada\\AppData\\Local\\Temp";
+    const run = `${tmp}\\wh-Ab12Cd`;
+    const own = [`${run}\\w7`, `${run}\\bin\\webhand`, `${run}\\home\\daemon-e7.log`, `${run}\\home\\daemon-e7.json`];
+    assert.equal(announcedReason("webhand open http://127.0.0.1:5/shop", own, tmp), undefined);
+    assert.equal(announcedReason("/tmp/wh-Ab12Cd/bin/webhand snapshot", own, tmp), undefined);
+    assert.equal(announcedReason("ls -la C:/Users/ada/AppData/Local/Temp/wh-Ab12Cd/w7", own, tmp), undefined);
+    assert.equal(announcedReason("cat /tmp/wh-Ab12Cd/home/daemon-e7.log", own, tmp), undefined);
+    assert.equal(announcedReason("ls ./avatar.png && cat notes.txt", own, tmp), undefined);
+    // The run's other episodes, its folder listing, other sessions' logs, the launcher's source, any step up.
+    assert.equal(announcedReason("ls C:/Users/ada/AppData/Local/Temp/wh-Ab12Cd", own, tmp), "an absolute path outside the run");
+    assert.equal(announcedReason("ls /tmp/wh-Ab12Cd/w6", own, tmp), "an absolute path outside the run");
+    assert.equal(announcedReason("ls /tmp/wh-Ab12Cd/home", own, tmp), "an absolute path outside the run");
+    assert.equal(announcedReason("cat /tmp/wh-Ab12Cd/home/daemon-e73.log", own, tmp), "an absolute path outside the run");
+    assert.equal(announcedReason("cat /tmp/wh-Ab12Cd/bin/webhand.cmd", own, tmp), "the launcher's source");
+    assert.equal(announcedReason("ls ..", own, tmp), "a relative path above the run");
+    assert.equal(announcedReason('ls "../w6"', own, tmp), "a relative path above the run");
+    assert.equal(announcedReason("netstat -ano", own, tmp), "other processes");
   });
 
   test("an agent's package root is its node_modules entry", () => {

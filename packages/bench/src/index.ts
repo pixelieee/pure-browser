@@ -5,4 +5,4 @@ export { type Episode, INSTRUCTIONS, type RunOptions, instructionsFor, WEBHAND_M
 export { TASKS, type Task, type Verdict, renderPrompt } from "./tasks.js";
 export { compare, contrasts, directHttp, rescore, sensitivity } from "./report.js";
 export { fisherExact, wilson } from "./stats.js";
-export { type ProcessRow, descendants, outsideReason, watchFence } from "./fence.js";
+export { announcedReason, type ProcessRow, descendants, outsideReason, watchFence } from "./fence.js";
