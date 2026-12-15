@@ -131,6 +131,23 @@ control that separates the channel from the version.
 - B3 against 17/30 is the version's effect, reported without a claim. Between the bounds: no claim.
 - Also reported: episodes with extra writes, and episodes whose agent text mentions write lines.
 
+### Secondary: a strong model (fixed 2026-12-16, before any of these episodes ran)
+
+Every cell so far used a flash-tier model, and the fixture links "My orders" from every page, so a stronger model
+might check before retrying on its own. Task `shop-order-lost-response`, n = 30 per cell, the build of the main
+runs (`webhand-exp`), fence on. Agent: pure built from pixelieee/pure-agent `28bf7a1`, instructions in the task
+message as in the main pure runs, `--no-session --no-hooks`, the bench's usual flags (effort `low`, 60 turns).
+Cells: full and `ablate effects` on `gpt-6.3-astra` (provider `openai`), and the same two on
+`deepseek-v4.1-flash` (Ark, as `openai-compatible`) as the control for the newer build.
+
+- **The claim reaches the strong model**: full at least 30 points above `ablate effects` on gpt-6.3-astra.
+- **It does not**: the two within 10 points. The contribution is then read as cost: calls, tokens and seconds per
+  condition are reported either way.
+- Anything else: reported, no claim.
+- The deepseek cells against the main run (pure 0.1.0: 29/30 and 8/30) are the build's effect, reported without a
+  claim. Also reported: episodes with extra writes, silent failures, direct HTTP, and episodes that opened
+  `/orders` before placing a second order.
+
 ## Results
 
 ### 2026-12-15: agent or model
