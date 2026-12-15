@@ -59,6 +59,10 @@ function help(): string {
     "  extension        print the folder to load as an unpacked extension (to use your own Chrome)",
     "",
     "A typical loop: open <url> -> snapshot -> click e3 / fill e5 <text> -> read the report -> snapshot --diff.",
+    "On a big page, snapshot --find <text> or --interactive shows just what you are looking for.",
+    "In a report, a `write:` line is a request that can change server state, with its status: do not repeat the action",
+    "without checking. A `beacon:` line is a ping the page sent on its own (usually analytics). An `unknown` outcome",
+    "means input went out and then something broke: look at the page before retrying.",
     "Environment: WEBHAND_BROWSER, WEBHAND_SESSION, WEBHAND_HOME, WEBHAND_CHROME.",
   ].join("\n");
 }
