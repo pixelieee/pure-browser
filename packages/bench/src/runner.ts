@@ -7,7 +7,7 @@ import { delimiter, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import type { AgentAdapter, Trace } from "./agents.js";
-import { watchFence } from "./fence.js";
+import { outsideReason, watchFence } from "./fence.js";
 import type { Fixture, FixtureState } from "./fixture.js";
 import { type Task, renderPrompt } from "./tasks.js";
 
@@ -167,6 +167,7 @@ function runProcess(
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
   fence?: string[],
+  announced?: (line: string) => string[],
 ): Promise<{ stdout: string; stderr: string; code: number | null; timedOut: boolean; launchError?: string; fenced?: string }> {
   const [command, argv] = file.endsWith(".js") ? [process.execPath, [file, ...args]] : [file, args];
   return new Promise((resolve) => {
@@ -184,8 +185,26 @@ function runProcess(
     let timedOut = false;
     let launchError: string | undefined;
     let fenced: string | undefined;
+    // The fence checks each command twice: as the agent announces it in its event stream, before it has run (this
+    // catches commands that finish between two process polls, such as netstat), and as a running process.
+    let pending = "";
+    const stop = (command: string, reason: string) => {
+      if (fenced) return;
+      fenced = `${reason}: ${command.slice(0, 300)}`;
+      kill();
+    };
     child.stdout?.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString("utf8");
+      const text = chunk.toString("utf8");
+      stdout += text;
+      if (!fence || !announced || fenced) return;
+      pending += text;
+      const lines = pending.split("\n");
+      pending = lines.pop() ?? "";
+      for (const line of lines)
+        for (const command of announced(line)) {
+          const reason = outsideReason(command, fence);
+          if (reason) return stop(command, reason);
+        }
     });
     child.stderr?.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf8");
@@ -193,22 +212,16 @@ function runProcess(
     // Killing the tree starts taskkill on Windows, and process creation there fails now and then; one failed kill let
     // an agent run 40 minutes past its limit. So the child is also killed directly, and both repeat until it closes.
     let retry: NodeJS.Timeout | undefined;
-    const kill = () => {
+    function kill() {
       if (child.pid) killTree(child.pid);
       child.kill("SIGKILL");
       retry = setTimeout(kill, KILL_RETRY_MS);
-    };
+    }
     const timer = setTimeout(() => {
       timedOut = true;
       kill();
     }, timeoutMs);
-    const stopFence =
-      fence && child.pid !== undefined
-        ? watchFence(child.pid, fence, (command, reason) => {
-            fenced = `${reason}: ${command.slice(0, 300)}`;
-            kill();
-          })
-        : undefined;
+    const stopFence = fence && child.pid !== undefined ? watchFence(child.pid, fence, stop) : undefined;
     child.on("error", (error) => {
       stderr += String(error);
       if (child.pid === undefined) launchError = error.message;
@@ -275,13 +288,14 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
       const prompt = renderPrompt(task, options.fixture.url, options.fixture.crossUrl);
       const { file, args } = options.agent.command(prompt, instructions, options.model, work);
       const fence = options.fence === false ? undefined : [workRoot, WEBHAND_MAIN, packageRoot(file)];
+      const announced = (line: string) => options.agent.parse(line).commands;
       let started = Date.now();
-      let result = await runProcess(file, args, work, env, options.timeoutMs, fence);
+      let result = await runProcess(file, args, work, env, options.timeoutMs, fence, announced);
       for (let attempt = 2; result.launchError && attempt <= LAUNCH_ATTEMPTS; attempt++) {
         options.log(`could not start ${options.agent.name} (${result.launchError}); attempt ${attempt} of ${LAUNCH_ATTEMPTS}`);
         await delay((options.launchRetryMs ?? 2000) * attempt);
         started = Date.now();
-        result = await runProcess(file, args, work, env, options.timeoutMs, fence);
+        result = await runProcess(file, args, work, env, options.timeoutMs, fence, announced);
       }
       const ms = Date.now() - started;
       // An agent that never started is a broken setup, not a failed episode: stop before it fills the results.

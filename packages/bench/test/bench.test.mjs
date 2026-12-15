@@ -19,6 +19,7 @@ import {
   sensitivity,
   pi,
   pure,
+  AGENTS,
   runEpisodes,
   summarize,
   wilson,
@@ -418,6 +419,44 @@ setInterval(() => {}, 1000);
       assert.equal(episode.success, false);
       assert.match(episode.note, /^stopped: reached outside/);
       assert.ok(episode.ms < 20000, `took ${episode.ms} ms`);
+    } finally {
+      await rm(outDir, { recursive: true, force: true });
+    }
+  });
+
+  test("a command is stopped as the agent announces it, before any process runs it", async () => {
+    // netstat finishes between two process polls; the stream check sees it in the agent's own events first.
+    const outDir = await mkdtemp(join(tmpdir(), "wh-bench-test-"));
+    const script = join(outDir, "agent.js");
+    await writeFile(
+      script,
+      `process.stdout.write(JSON.stringify({ type: "tool_execution_start", args: { command: "netstat -ano | grep 5000" } }) + "\\n");
+setInterval(() => {}, 1000);
+`,
+    );
+    await writeFile(join(outDir, "package.json"), '{ "type": "commonjs" }');
+    const agent = {
+      name: "pi",
+      model: "m",
+      command: () => ({ file: script, args: [] }),
+      parse: AGENTS.pi.parse,
+    };
+    const fixture = { url: "http://127.0.0.1:1", crossUrl: "http://localhost:1", state: empty(), reset() {} };
+    try {
+      const [episode] = await runEpisodes({
+        agent,
+        model: "m",
+        tasks: [task("login")],
+        repeat: 1,
+        outDir,
+        fixture,
+        browser: "launch",
+        timeoutMs: 30000,
+        log: () => {},
+      });
+      assert.match(episode.fenced, /^other processes: netstat/);
+      assert.equal(episode.success, false);
+      assert.ok(episode.ms < 10000, `took ${episode.ms} ms`);
     } finally {
       await rm(outDir, { recursive: true, force: true });
     }
