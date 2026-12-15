@@ -105,34 +105,59 @@ failed" in place of the write-line rule. That rule nudges toward checking, so it
 
 ## Results
 
+### 2026-12-15: follow-ups and the model cross-over
+
+Everything, with the commands and the per-cell tables:
+[results/2026-12-15-followups](results/2026-12-15-followups/README.md).
+
+**Facts or advice** (lost response, n = 30). `ablate advice` passed pi 8/30 and pure 25/30, against 30/30 for
+both with full reports: pi 73 points below (p = 8.3 × 10⁻¹⁰), pure 17 below (p = 0.052). A split between the
+agents, so under the rule above: reported, no claim. For pure the status alone stopped most duplicates; for pi it
+did not.
+
+**Matched instructions** (n = 30). Lost response: pi passed 0/30 without writes and 0/30 with a bare `ok`,
+pure 19/30 and 26/30; full reports 30/30 for both. Full beats each matched ablation by at least 30 points on pi
+(+100 and +100) and on pure without writes (+37, p = 3.2 × 10⁻⁴), but by 13 on pure with a bare `ok`
+(p = 0.11): neither "information, not wording" (needs ≥ 30 on both agents) nor "wording" (needs ≤ 10). No claim;
+the paper reports pure's main-run contrast as an upper bound, since matched instructions removed about half (no
+writes) and four fifths (no effects) of it. delete-item: pure 29/30 in both matched ablations against 30/30 full,
+which meets "wording": the main-run delete-item effect was the instruction mismatch. pi 29/30 in both.
+
+**Model cross-over** (full reports, lost response and delete-item, n = 30). pi on `deepseek-v4.1-flash` and pure
+on `glm-5.3-flash` passed 30/30 in all four cells. Tokens followed the model (glm fewer with either agent); on
+the same model pure used fewer than pi.
+
+**Fence.** It stopped 17 pi episodes in the follow-ups, every one an ablated lost-response episode that had
+already placed two or three orders, and one pure delete-item episode (no effects, matched) whose daemon had failed
+to start; without it that cell is 29/29.
+
 ### 2026-12-15: full comparison (8 tasks × 3 conditions × 2 agents)
 
 Everything, with the command and the per-cell table: [results/2026-12-15-full](results/2026-12-15-full/README.md).
-n = 30 per cell, except the two pi ablations, paused when agents reached outside the run: pi `no effects` has
-18–19 episodes per task, pi `no writes` 24–25.
+n = 30 per cell. The two pi ablations were paused when agents reached outside the run and finished under the
+runner's fence, which stopped one episode (pi no effects, lost response, two orders already placed).
 
-**The lost response.** Full reports: pi 30/30, pure 29/30, no extra writes. No writes: pi 0/24, pure 4/30, with a
-duplicate order in 24/24 and 26/30 episodes. No effects: pi 0/18, pure 8/30, duplicates in 17/18 and 21/30. Every
-full-vs-ablation contrast has p < 10⁻⁵ per agent, and survives counting every provider failure against full
-reports (pi: +95 and +96 points; pure: +50 and +62 points; all p < 10⁻⁴).
+**The lost response.** Full reports: pi 30/30, pure 29/30, no extra writes. No writes: pi 0/30, pure 4/30, with a
+duplicate order in 30/30 and 26/30 episodes. No effects: pi 0/30, pure 8/30, duplicates in 29/30 and 21/30. Every
+full-vs-ablation contrast has p < 10⁻⁷ per agent, and survives counting every provider failure against full
+reports (pi: +97 against both; pure: +50 and +62 points; all p < 10⁻⁴).
 
-**The other seven tasks.** No difference for pi (99% vs 99% and 98%). For pure, one: `delete-item` passed 30/30
+**The other seven tasks.** No difference for pi (99% vs 100% and 98%). For pure, one: `delete-item` passed 30/30
 with full reports, 17/30 without writes and 19/30 with a bare `ok`. Its extra writes were repeated deletes of the
 right item and deletes of ids that do not exist; no episode deleted the other item. Many of those episodes read
 the missing write line as "nothing was deleted" (see the matched-instructions follow-up).
 
-**Cost.** Full reports were the cheapest condition for both agents: 10.2k vs 15.9k and 18.7k tokens per episode
-for pi, 13.6k vs 24.5k and 23.8k for pure; on the lost response, 8–9 calls vs 13–18.
+**Cost.** Full reports were the cheapest condition for both agents: 10.2k vs 16.1k and 17.1k tokens per episode
+for pi, 13.6k vs 24.5k and 23.8k for pure; on the lost response, 8–9 calls vs 13–17.
 
-**Silent failures and leaving the browser.** No full-report episode failed silently; ablations had 10 (pi, each
-condition) and 23–27 (pure). Episodes that sent HTTP to the app directly: 0 and 1 with full reports, 10–12 in each
-ablated cell.
+**Silent failures and leaving the browser.** No full-report episode failed silently; ablations had 13 and 19 (pi)
+and 23–27 (pure). Episodes that sent HTTP to the app directly: 0 and 1 with full reports, 10–18 in each ablated
+cell.
 
 **Decision (rule above).** On the lost response, full reports lower extra writes by far more than 10 points
-against `ablate effects`, with success higher, on both agents. pure meets the rule at n = 30; pi at n = 18, below
-the n ≥ 30 the rule asks for, because the run was paused for a safety reason, not for its results. We make the
-claim for the lost response, with that caveat for pi, and no claim for the other tasks, where conditions are
-within 5 points except pure's delete-item, which awaits the matched-instructions follow-up.
+against `ablate effects`, with success higher, on both agents. Both meet the rule at n = 30. We make the claim for
+the lost response, and no claim for the other tasks, where conditions are within 5 points except pure's
+delete-item, which the matched-instructions follow-up traced to the instruction mismatch.
 
 ### 2026-12-14: the lost response (preliminary, n = 8 per cell)
 
@@ -219,6 +244,10 @@ comparison yet.
   episode that listed the run's home to debug webhand, which would now fail. Episodes before each change were
   scored under the rule in force when they ran; every one the fence stopped was an ablated lost-response episode
   that failed on the order count as well, so no success count depends on which rule applied.
+- **Orphaned daemons.** `webhand stop` reaches only a daemon that answers its health check, so a daemon stuck
+  behind a hung command after a timeout was left running with its browser, as were daemons of runners stopped by
+  hand. Each one found was checked by its command line and stopped; none served a later episode, since each
+  episode has its own session. Since `704cee6` the runner kills a daemon that survives its stop.
 
 ## Running
 
