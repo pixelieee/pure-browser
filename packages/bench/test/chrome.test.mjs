@@ -61,6 +61,13 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
     }
   });
 
+  test("a navigation reports its document's HTTP status", async () => {
+    const report = await actions.navigate(page, `${fixture.url}/no-such-page`);
+    assert.equal(report.effects.navigation.kind, "new_document");
+    assert.equal(report.effects.navigation.status, 404);
+    assert.equal((await actions.navigate(page, `${fixture.url}/shop`)).effects.navigation.status, 200);
+  });
+
   test("a snapshot can be filtered to matching or actionable lines without disturbing later diffs", async () => {
     fixture.reset();
     await actions.navigate(page, `${fixture.url}/shop`);

@@ -119,6 +119,19 @@ describe("report text", () => {
     assert.match(formatEffects(ok).join("\n"), /-> 201 \[9\]$/);
   });
 
+  test("a navigation to an error page says so", () => {
+    const navigation = (status) => ({
+      opened: [],
+      reads: 0,
+      writes: [],
+      navigation: { from: "https://a.test/", to: "https://a.test/x", kind: "new_document", status },
+    });
+    assert.deepEqual(formatEffects(navigation(404)), [
+      "navigation: https://a.test/ -> https://a.test/x (new document, HTTP 404, old refs are stale)",
+    ]);
+    assert.deepEqual(formatEffects(navigation(200)), ["navigation: https://a.test/ -> https://a.test/x (new document, old refs are stale)"]);
+  });
+
   test("a beacon is reported apart from writes, without advice", () => {
     const beacon = (n, state = "pending") => ({ method: "POST", url: `https://stats.test/e${n}`, state, requestId: String(n), beacon: true });
     const effects = {

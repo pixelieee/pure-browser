@@ -19,7 +19,9 @@ export function formatEffects(effects: Effects | undefined, advice = true): stri
   if (!effects) return [];
   const lines: string[] = [];
   if (effects.navigation) {
-    const kind = effects.navigation.kind === "new_document" ? "new document, old refs are stale" : "same document";
+    const status = effects.navigation.status ?? 0;
+    const kind =
+      effects.navigation.kind === "new_document" ? `new document${status >= 400 ? `, HTTP ${status}` : ""}, old refs are stale` : "same document";
     lines.push(`navigation: ${effects.navigation.from} -> ${effects.navigation.to} (${kind})`);
   }
   const beacons = effects.writes.filter((write) => write.beacon);

@@ -57,8 +57,10 @@ export async function act<P>(page: Page, steps: ActionSteps<P>, options: ActOpti
       writes: entries.filter(isWrite).map(toRequestEffect),
       reads: entries.filter((entry) => !isWrite(entry) && (entry.type === "XHR" || entry.type === "Fetch")).length,
     };
-    if (page.epoch !== before.epoch) effects.navigation = { from: before.url, to: page.url, kind: "new_document" };
-    else if (page.url !== before.url) effects.navigation = { from: before.url, to: page.url, kind: "same_document" };
+    if (page.epoch !== before.epoch) {
+      const status = entries.filter((entry) => entry.isDocument && page.network.isMainDocument(entry)).at(-1)?.status;
+      effects.navigation = { from: before.url, to: page.url, kind: "new_document", ...(status === undefined ? {} : { status }) };
+    } else if (page.url !== before.url) effects.navigation = { from: before.url, to: page.url, kind: "same_document" };
     if (page.dialog) effects.dialog = { ...page.dialog };
     return effects;
   };

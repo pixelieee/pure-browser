@@ -30,7 +30,13 @@ export interface RequestEffect {
 /** Everything observed between the start of a command's dispatch and the end of its settle window. */
 export interface Effects {
   /** A navigation of the page's main frame. */
-  navigation?: { from: string; to: string; kind: "new_document" | "same_document" };
+  navigation?: {
+    from: string;
+    to: string;
+    kind: "new_document" | "same_document";
+    /** The HTTP status of the new document, when its response was seen: a 404 page still renders. */
+    status?: number;
+  };
   /** Pages (popups, target=_blank) the command opened. */
   opened: PageState[];
   /** A JavaScript dialog that opened and is still waiting. */
