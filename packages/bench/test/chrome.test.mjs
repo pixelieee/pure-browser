@@ -2,6 +2,7 @@
 // against the server's own record of writes. Skips when no Chrome is installed (set WEBHAND_CHROME to one).
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -32,6 +33,33 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
     assert.ok(line, `no line with ${needle} in:\n${lines.join("\n")}`);
     return /\[ref=(e\d+)\]/.exec(line)[1];
   };
+
+  test("a page settles once it is usable, though an image and an embedded frame never finish loading", async () => {
+    // Real pages hold loads that never end (blocked third parties, slow embeds). They must not hold every navigation
+    // for the whole budget: images never count as busy, a subframe document only for 3 s.
+    const hanging = [];
+    const server = createServer((request, response) => {
+      if (request.url === "/") {
+        response.writeHead(200, { "content-type": "text/html" });
+        response.end('<!doctype html><title>Hang</title><h1>Ready</h1><img src="/hang.png" alt="hero"><iframe src="/hang-frame"></iframe>');
+        return;
+      }
+      hanging.push(response);
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const started = Date.now();
+      const report = await actions.navigate(page, `http://127.0.0.1:${server.address().port}/`);
+      const took = Date.now() - started;
+      assert.equal(report.settled, true);
+      assert.ok(took < 6000, `navigation took ${took} ms`);
+      assert.ok((await observe.snapshot(page)).lines.some((line) => line.includes('heading "Ready"')));
+    } finally {
+      for (const response of hanging) response.destroy();
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
 
   test("a covered button is refused without a click, then the order is written exactly once", async () => {
     fixture.reset();

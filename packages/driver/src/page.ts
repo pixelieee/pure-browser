@@ -52,6 +52,8 @@ export class Page {
   private mainFrameId = "";
   private loaderId = "";
   private loading = false;
+  /** The main document's DOMContentLoaded has fired: what is left of its load (images, iframes) does not hold settling. */
+  private domReady = true;
   private dialogState: DialogState | undefined;
   private closedReason: string | undefined;
   private readonly children = new Map<string, ChildFrame>();
@@ -67,6 +69,7 @@ export class Page {
     private readonly transport: Transport,
   ) {
     this.unsubscribe = transport.onEvent((event) => this.onEvent(event));
+    this.network.isMainDocument = (entry) => entry.sessionId === this.sessionId && (!entry.frameId || entry.frameId === this.mainFrameId);
   }
 
   /** Attaches to a page target and enables the domains the driver relies on. */
@@ -299,7 +302,10 @@ export class Page {
   async navigate(url: string): Promise<void> {
     const result = await this.send<{ errorText?: string; loaderId?: string }>(this.sessionId, "Page.navigate", { url });
     if (result.errorText) throw new WebhandError("NAVIGATION_FAILED", `Navigation to ${url} failed: ${result.errorText}.`);
-    if (result.loaderId) this.loading = true;
+    if (result.loaderId) {
+      this.loading = true;
+      this.domReady = false;
+    }
   }
 
   /** Accepts or dismisses the open dialog. */
@@ -309,14 +315,17 @@ export class Page {
   }
 
   /**
-   * Waits until the page is quiet: main frame not loading and no busy request for `quietMs`, or until `budgetMs`
-   * passes. Resolves true when quiet was reached. Event-driven; the only timers are the quiet window and the budget.
+   * Waits until the page is quiet: main document parsed (DOMContentLoaded) and no busy request for `quietMs`, or until `budgetMs`
+   * passes. Resolves true when quiet was reached. Driven by page and network events, plus a recheck while busy: a
+   * request stops counting when it grows old, and no event says so.
    */
   settle(budgetMs: number, quietMs = 400): Promise<boolean> {
     return new Promise((resolve) => {
       let quietTimer: NodeJS.Timeout | undefined;
+      let recheck: NodeJS.Timeout | undefined;
       const finish = (value: boolean) => {
         clearTimeout(quietTimer);
+        clearTimeout(recheck);
         clearTimeout(budget);
         unsubscribeNetwork();
         this.waiters.delete(check);
@@ -324,9 +333,11 @@ export class Page {
       };
       const check = () => {
         if (this.closedReason || this.dialogState) return finish(true);
-        const busy = this.loading || this.network.busy().length > 0;
+        const busy = (this.loading && !this.domReady) || this.network.busy().length > 0;
         clearTimeout(quietTimer);
+        clearTimeout(recheck);
         quietTimer = busy ? undefined : setTimeout(() => finish(true), quietMs);
+        recheck = busy ? setTimeout(check, 250) : undefined;
       };
       const budget = setTimeout(() => finish(false), budgetMs);
       const unsubscribeNetwork = this.network.onChange(check);
@@ -403,7 +414,13 @@ export class Page {
         if (root && params.frameId === this.mainFrameId) this.url = String(params.url);
         break;
       case "Page.frameStartedLoading":
-        if (root && params.frameId === this.mainFrameId) this.loading = true;
+        if (root && params.frameId === this.mainFrameId) {
+          this.loading = true;
+          this.domReady = false;
+        }
+        break;
+      case "Page.domContentEventFired":
+        if (root) this.domReady = true;
         break;
       case "Page.frameStoppedLoading":
         if (root && params.frameId === this.mainFrameId) this.loading = false;

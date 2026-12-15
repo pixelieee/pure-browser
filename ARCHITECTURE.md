@@ -84,8 +84,10 @@ before dispatch and reports what started after the mark:
 - The CLI adds **page changes**: a diff of the accessibility snapshot against the last one, when the document is
   the same. A validation message that appears after a click is in the click's own report.
 
-Settling waits for main-frame loading to stop and for no busy request for 400 ms, within a budget (3 s for
-actions, 10 s for navigation). Streaming requests and requests older than 8 s do not count as busy.
+Settling waits for the main document's DOMContentLoaded and for no busy request for 400 ms, within a budget (3 s
+for actions, 10 s for navigation). Streams, images, media, fonts, beacons and prefetches never count as busy, nor
+does a request older than 8 s; they are still logged and reported. The load event is not awaited: on real sites it
+waits for every image, which an agent does not need.
 
 ## Pages, frames and refs
 

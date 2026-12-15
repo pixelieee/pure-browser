@@ -23,6 +23,8 @@ export interface NetworkEntry {
   startedAt: number;
   /** A main-frame or subframe document load. */
   isDocument: boolean;
+  /** The frame that sent it. */
+  frameId?: string;
   /** The response of a finished write, kept by the page so it outlives the document. */
   body?: ResponseBody;
 }
@@ -35,8 +37,11 @@ export interface ResponseBody {
 
 /** Methods that cannot change server state by convention. */
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-/** Streams that stay open by design and never make a page busy. */
-const STREAMING_TYPES = new Set(["WebSocket", "EventSource"]);
+/**
+ * Requests that never make a page busy: streams that stay open by design, and loads that do not change what an agent
+ * can read or do (pixels, fonts, beacons, prefetches). They are still logged and still reported as effects.
+ */
+const IDLE_TYPES = new Set(["WebSocket", "EventSource", "Image", "Media", "Font", "Ping", "Prefetch", "Manifest", "TextTrack", "CSPViolationReport"]);
 const MAX_ENTRIES = 2000;
 
 /** True for a request that can change server state. */
@@ -58,6 +63,13 @@ export class NetworkLog {
     private readonly longRequestMs = 8000,
     private readonly now: () => number = Date.now,
   ) {}
+
+  /**
+   * Tells the main document's load from a subframe's. A subframe document (an embed, an ad, a widget) keeps the page
+   * busy for at most `subframeDocumentMs`: one that never loads must not hold every action for the full limit.
+   */
+  isMainDocument: (entry: NetworkEntry) => boolean = () => true;
+  subframeDocumentMs = 3000;
 
   /** Applies one DevTools event. Ignores everything outside the Network domain. */
   observe(event: CdpEvent): void {
@@ -87,6 +99,7 @@ export class NetworkLog {
           state: "pending",
           startedAt: this.now(),
           isDocument: type === "Document",
+          ...(params.frameId ? { frameId: String(params.frameId) } : {}),
         });
         this.trim();
         break;
@@ -125,11 +138,15 @@ export class NetworkLog {
     return [...this.entries.values()].filter((entry) => entry.seq > mark).sort((a, b) => a.seq - b.seq);
   }
 
-  /** Requests that keep the page busy: pending, not streaming, and younger than the long-request limit. */
+  /** Requests that keep the page busy: pending, of a type that matters (see IDLE_TYPES), and younger than the long-request limit. */
   busy(since = 0): NetworkEntry[] {
     const now = this.now();
     return [...this.entries.values()].filter(
-      (entry) => entry.seq > since && entry.state === "pending" && !STREAMING_TYPES.has(entry.type) && now - entry.startedAt < this.longRequestMs,
+      (entry) =>
+        entry.seq > since &&
+        entry.state === "pending" &&
+        !IDLE_TYPES.has(entry.type) &&
+        now - entry.startedAt < (entry.isDocument && !this.isMainDocument(entry) ? this.subframeDocumentMs : this.longRequestMs),
     );
   }
 

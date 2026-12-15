@@ -83,6 +83,41 @@ describe("NetworkLog", () => {
     assert.equal(log.busy().length, 0);
   });
 
+  test("images, fonts and beacons do not keep the page busy, but are still logged", () => {
+    const log = new NetworkLog();
+    const mark = log.mark();
+    log.observe(sent("s", "1", "GET", "https://a.test/hero.jpg", "Image"));
+    log.observe(sent("s", "2", "GET", "https://a.test/font.woff2", "Font"));
+    log.observe(sent("s", "3", "POST", "https://a.test/collect", "Ping"));
+    assert.equal(log.busy().length, 0);
+    log.observe(sent("s", "4", "GET", "https://a.test/api/items", "Fetch"));
+    assert.deepEqual(
+      log.busy().map((entry) => entry.type),
+      ["Fetch"],
+    );
+    assert.equal(log.since(mark).length, 4);
+  });
+
+  test("a subframe document that does not load stops holding the page sooner than the main document", () => {
+    let now = 0;
+    const log = new NetworkLog(8000, () => now);
+    log.isMainDocument = (entry) => entry.frameId === "main";
+    log.observe({
+      ...sent("s", "1", "GET", "https://a.test/", "Document"),
+      params: { ...sent("s", "1", "GET", "https://a.test/", "Document").params, frameId: "main" },
+    });
+    log.observe({
+      ...sent("s", "2", "GET", "https://embed.test/", "Document"),
+      params: { ...sent("s", "2", "GET", "https://embed.test/", "Document").params, frameId: "child" },
+    });
+    assert.equal(log.busy().length, 2);
+    now = 4000;
+    assert.deepEqual(
+      log.busy().map((entry) => entry.url),
+      ["https://a.test/"],
+    );
+  });
+
   test("a redirect keeps one entry with the final URL", () => {
     const log = new NetworkLog();
     log.observe(sent("s", "1", "POST", "https://a.test/login", "Document"));
