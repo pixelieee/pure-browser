@@ -150,6 +150,15 @@ Cells: full and `ablate effects` on `gpt-6.3-astra` (provider `openai`), and the
 
 ## Results
 
+### 2026-12-16: a strong model
+
+[results/2026-12-16-strong-model](results/2026-12-16-strong-model/README.md). Lost response, pure `28bf7a1`,
+n = 30. gpt-6.3-astra passed 30/30 with full reports and 30/30 with a bare `ok`: within 10 points, so **the claim
+does not reach this model**. It opened "My orders" before answering in all 60 episodes, with or without reports. Its
+cost barely moved either (68k vs 75k tokens, 8.0 vs 9.1 calls). The deepseek control on the same build: 28/30 vs
+3/30. Caveat: astra loaded a user-installed skill (`ego-browser`, another browser tool's guide) in every episode;
+both astra conditions had it.
+
 ### 2026-12-15: agent or model
 
 Everything, with the commands, the per-cell table and the reload counts:
