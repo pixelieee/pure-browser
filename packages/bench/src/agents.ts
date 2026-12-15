@@ -113,6 +113,8 @@ export const pi: AgentAdapter = {
  * pure (pixelieee/pure-agent), one task with NDJSON events. Builds before 0.1.x had no way to add to the system
  * prompt, so the instructions go at the top of the task message unless WEBHAND_BENCH_PURE_CHANNEL=system, which uses
  * --append-system-prompt (newer builds). WEBHAND_BENCH_PURE_FLAGS adds flags a build needs, space-separated.
+ * WEBHAND_BENCH_PURE_PROVIDER picks the provider (default ark): builds after pixelieee/pure-agent#186 have no ark
+ * provider and reach Ark as openai-compatible.
  */
 export const pure: AgentAdapter = {
   name: "pure",
@@ -122,7 +124,7 @@ export const pure: AgentAdapter = {
     args: [
       ...(process.env.WEBHAND_BENCH_PURE_FLAGS ?? "").split(/\s+/).filter(Boolean),
       "-P",
-      "ark",
+      process.env.WEBHAND_BENCH_PURE_PROVIDER || "ark",
       "-m",
       model,
       "--json",

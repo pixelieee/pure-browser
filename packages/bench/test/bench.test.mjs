@@ -321,10 +321,15 @@ describe("instructions", () => {
   });
 
   test("pure gets the instructions in its task message, or in its system prompt when asked", () => {
-    const saved = { channel: process.env.WEBHAND_BENCH_PURE_CHANNEL, flags: process.env.WEBHAND_BENCH_PURE_FLAGS };
+    const saved = {
+      channel: process.env.WEBHAND_BENCH_PURE_CHANNEL,
+      flags: process.env.WEBHAND_BENCH_PURE_FLAGS,
+      provider: process.env.WEBHAND_BENCH_PURE_PROVIDER,
+    };
     try {
       delete process.env.WEBHAND_BENCH_PURE_CHANNEL;
       delete process.env.WEBHAND_BENCH_PURE_FLAGS;
+      delete process.env.WEBHAND_BENCH_PURE_PROVIDER;
       const inMessage = pure.command("Buy a mug.", "INSTR", "m", "w").args;
       assert.equal(inMessage.at(-1), "INSTR\n\nTask: Buy a mug.");
       assert.ok(!inMessage.includes("--append-system-prompt"));
@@ -333,10 +338,15 @@ describe("instructions", () => {
       const inSystem = pure.command("Buy a mug.", "INSTR", "m", "w").args;
       assert.deepEqual(inSystem.slice(0, 2), ["--no-session", "--no-hooks"]);
       assert.deepEqual(inSystem.slice(-3), ["--append-system-prompt", "INSTR", "Buy a mug."]);
+      assert.equal(inSystem[inSystem.indexOf("-P") + 1], "ark");
+      process.env.WEBHAND_BENCH_PURE_PROVIDER = "openai";
+      const openai = pure.command("Buy a mug.", "INSTR", "m", "w").args;
+      assert.equal(openai[openai.indexOf("-P") + 1], "openai");
     } finally {
       for (const [key, value] of [
         ["WEBHAND_BENCH_PURE_CHANNEL", saved.channel],
         ["WEBHAND_BENCH_PURE_FLAGS", saved.flags],
+        ["WEBHAND_BENCH_PURE_PROVIDER", saved.provider],
       ])
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;
