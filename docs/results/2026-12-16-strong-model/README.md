@@ -13,7 +13,7 @@ node packages/bench/dist/main.js report runs/strong-2026-12-16/*/
 
 - gpt-6.3-astra: full 30/30, `ablate effects` 30/30. Within 10 points: **the claim does not reach this model**. With
   only `ok` after each action it placed one order every time.
-- Cost on astra: 8.0 vs 9.1 webhand calls, 68.2k vs 74.8k tokens (about 85% of them cache reads), 53 vs 50 s per
+- Cost on astra: 8.0 vs 9.1 webhand calls, 68.2k vs 74.8k tokens (most of them cache reads), 53 vs 50 s per
   episode. The cost gap seen on the small models (a fifth to a half of the tokens) is not there either.
 - deepseek-v4.1-flash on the same pure build (the control): full 28/30, no effects 3/30, duplicates in 25/30. The
   main run's gap (29/30 vs 8/30, pure 0.1.0) holds on the newer build.
