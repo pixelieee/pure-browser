@@ -514,6 +514,59 @@ describe("timeouts", () => {
       await rm(outDir, { recursive: true, force: true });
     }
   });
+
+  test("a daemon that does not answer its stop is killed after the episode", async () => {
+    const outDir = await mkdtemp(join(tmpdir(), "wh-bench-test-"));
+    const script = join(outDir, "agent.js");
+    // Plays an agent whose daemon hangs: a detached process that never answers, recorded where webhand records one.
+    await writeFile(
+      script,
+      `const { spawn } = require("node:child_process");
+const { mkdirSync, writeFileSync } = require("node:fs");
+const { join } = require("node:path");
+const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore", windowsHide: true });
+child.unref();
+mkdirSync(process.env.WEBHAND_HOME, { recursive: true });
+writeFileSync(join(process.env.WEBHAND_HOME, "daemon-" + process.env.WEBHAND_SESSION + ".json"), JSON.stringify({ pid: child.pid, port: 1, token: "t" }));
+console.log(child.pid);
+`,
+    );
+    await writeFile(join(outDir, "package.json"), '{"type":"commonjs"}');
+    const agent = {
+      name: "hung-daemon",
+      model: "m",
+      command: () => ({ file: script, args: [] }),
+      parse: () => ({ answer: "", commands: [], turns: 0, inputTokens: 0, outputTokens: 0 }),
+    };
+    const fixture = { url: "http://127.0.0.1:1", crossUrl: "http://localhost:1", state: empty(), reset() {} };
+    try {
+      await runEpisodes({
+        agent,
+        model: "m",
+        tasks: [task("login")],
+        repeat: 1,
+        outDir,
+        fixture,
+        browser: "launch",
+        timeoutMs: 20_000,
+        log: () => {},
+      });
+      const pid = Number((await readFile(join(outDir, "login-1", "transcript.jsonl"), "utf8")).trim());
+      assert.ok(pid > 0);
+      const running = (() => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      })();
+      if (running) process.kill(pid);
+      assert.equal(running, false, "the hung daemon was left running");
+    } finally {
+      await rm(outDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("command line", () => {

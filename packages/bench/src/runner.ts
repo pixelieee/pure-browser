@@ -145,6 +145,30 @@ async function writeShims(binDir: string, ablate: string | undefined): Promise<v
   );
 }
 
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Stops an episode's daemon. `webhand stop` reaches only a daemon that answers its health check, so one stuck behind
+ * a hung command (as after a timeout) was left running with its browser; that one is killed by the pid it recorded,
+ * read before the stop, which may remove the record.
+ */
+async function stopDaemon(env: NodeJS.ProcessEnv, home: string, session: string): Promise<void> {
+  const recorded = await readFile(join(home, `daemon-${session}.json`), "utf8")
+    .then((text) => (JSON.parse(text) as { pid?: unknown }).pid)
+    .catch(() => undefined);
+  spawnSync(process.execPath, [WEBHAND_MAIN, "stop"], { env, stdio: "ignore", windowsHide: true, timeout: 15_000 });
+  if (typeof recorded !== "number" || !alive(recorded)) return;
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(recorded), "/T", "/F"], { stdio: "ignore" });
+  else process.kill(recorded, "SIGKILL");
+}
+
 function killTree(pid: number): void {
   if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
   else {
@@ -345,7 +369,7 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
           `could not start ${options.agent.name} (${file}): ${result.launchError}. Set WEBHAND_BENCH_${options.agent.name.toUpperCase()} to its executable or .js entry.`,
         );
       }
-      spawnSync(process.execPath, [WEBHAND_MAIN, "stop"], { env, stdio: "ignore", windowsHide: true });
+      await stopDaemon(env, home, session);
       await copyFile(join(home, `daemon-${session}.log`), join(dir, "daemon.log")).catch(() => undefined);
       await writeFile(join(dir, "transcript.jsonl"), result.stdout);
       if (result.stderr) await writeFile(join(dir, "stderr.txt"), result.stderr);
