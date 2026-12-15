@@ -133,13 +133,21 @@ export const COMMANDS: Command[] = [
     summary: "Accessibility snapshot of the page. Interactive elements carry refs (e12) for other commands.",
     params: [
       { name: "diff", type: "boolean", description: "Only the lines that changed since the previous snapshot." },
+      { name: "find", type: "string", description: "Only lines containing this text (case-insensitive), e.g. --find search." },
+      { name: "interactive", type: "boolean", description: "Only lines with a ref: what can be clicked, filled or selected." },
       { name: "max", type: "number", description: "Line budget (default 500)." },
       PAGE,
     ],
     run: async (session, args) => {
       const page = await session.page(str(args, "page"));
       const max = num(args, "max");
-      const result = await observe.snapshot(page, { diff: args.diff === true, ...(max === undefined ? {} : { maxLines: max }) });
+      const find = str(args, "find");
+      const result = await observe.snapshot(page, {
+        diff: args.diff === true,
+        ...(find === undefined ? {} : { find }),
+        ...(args.interactive === true ? { interactive: true } : {}),
+        ...(max === undefined ? {} : { maxLines: max }),
+      });
       return { text: observe.formatSnapshot(result), data: result };
     },
   },

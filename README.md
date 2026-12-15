@@ -68,7 +68,7 @@ For MCP clients:
 | | |
 |---|---|
 | `open <url> [--new]` | Navigate the current page, or a new one. |
-| `snapshot [--diff]` | Accessibility snapshot with refs; `--diff` shows only what changed. |
+| `snapshot [--diff] [--find <text>] [--interactive]` | Accessibility snapshot with refs; `--diff` shows only what changed, `--find` only matching lines, `--interactive` only what can be acted on (across the whole page). |
 | `click <target>` | Real click; `--double`, `--right`, `--modifiers Shift`. |
 | `fill <target> <text>` | Replace a field's text and read it back. |
 | `type <text>`, `press <keys>` | Type at the focus; press chords like `Enter`, `Control+a Backspace`. |

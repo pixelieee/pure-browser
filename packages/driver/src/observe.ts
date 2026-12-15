@@ -14,6 +14,10 @@ export interface SnapshotArgs {
   maxLines?: number;
   /** Return only the lines that changed since the previous snapshot of this document. */
   diff?: boolean;
+  /** Return only lines that contain this text (case-insensitive), with no tree around them. */
+  find?: string;
+  /** Return only lines with a ref: the things that can be acted on. */
+  interactive?: boolean;
 }
 
 /** A snapshot: page state and rendered lines. */
@@ -88,6 +92,18 @@ export async function snapshot(page: Page, args: SnapshotArgs = {}): Promise<Sna
   }
   const maxLines = args.maxLines ?? 500;
   page.refs.setEpoch(page.epoch);
+  if (args.find !== undefined || args.interactive) {
+    if (args.diff) throw new WebhandError("INVALID_INPUT", "--diff cannot be combined with --find or --interactive.");
+    // A filtered view: rendered whole, then filtered. It is not kept as the snapshot later diffs compare against.
+    const needle = args.find?.toLowerCase();
+    const all = await sessionLines(page, page.sessionId, FILTER_LINES, 0);
+    const picked = all
+      .filter((line) => !line.startsWith("- … "))
+      .filter((line) => (!args.interactive || line.includes("[ref=")) && (needle === undefined || line.toLowerCase().includes(needle)))
+      .map((line) => line.trimStart());
+    const lines = picked.length > maxLines ? [...picked.slice(0, maxLines), `- … ${picked.length - maxLines} more matching lines`] : picked;
+    return { page: await page.state(), lines: lines.length ? lines : ["- (no matching lines)"] };
+  }
   const lines = await sessionLines(page, page.sessionId, maxLines, 0);
   const trimmed = lines.length > maxLines + 1 ? [...lines.slice(0, maxLines), `- … ${lines.length - maxLines} more lines`] : lines;
   const previous = page.lastSnapshot;
@@ -96,6 +112,9 @@ export async function snapshot(page: Page, args: SnapshotArgs = {}): Promise<Sna
   if (args.diff && previous) result.changes = diffLines(previous, trimmed);
   return result;
 }
+
+/** How much of the page a filtered snapshot searches. */
+const FILTER_LINES = 20_000;
 
 /** Formats a snapshot as the text a model reads. */
 export function formatSnapshot(result: SnapshotResult): string {

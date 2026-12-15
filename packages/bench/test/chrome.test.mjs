@@ -61,6 +61,21 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
     }
   });
 
+  test("a snapshot can be filtered to matching or actionable lines without disturbing later diffs", async () => {
+    fixture.reset();
+    await actions.navigate(page, `${fixture.url}/shop`);
+    const full = await observe.snapshot(page);
+    const found = await observe.snapshot(page, { find: "place ORDER" });
+    assert.equal(found.lines.length, 1);
+    assert.match(found.lines[0], /^- button "Place order" \[ref=e\d+\]/);
+    const interactive = await observe.snapshot(page, { interactive: true });
+    assert.ok(interactive.lines.length > 0 && interactive.lines.length < full.lines.length);
+    assert.ok(interactive.lines.every((line) => line.includes("[ref=")));
+    assert.deepEqual((await observe.snapshot(page, { find: "no such text" })).lines, ["- (no matching lines)"]);
+    assert.deepEqual((await observe.snapshot(page, { diff: true })).changes, []);
+    await assert.rejects(observe.snapshot(page, { find: "x", diff: true }), (error) => error.code === "INVALID_INPUT");
+  });
+
   test("a covered button is refused without a click, then the order is written exactly once", async () => {
     fixture.reset();
     await actions.navigate(page, `${fixture.url}/shop`);
