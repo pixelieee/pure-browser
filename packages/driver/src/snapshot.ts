@@ -155,11 +155,10 @@ function flags(node: AXNode, role: string): string[] {
 export function renderAXTree(nodes: AXNode[], options: RenderOptions): string[] {
   const byId = new Map(nodes.map((node) => [node.nodeId, node]));
   const root = nodes.find((node) => !node.parentId) ?? nodes[0];
+  // Everything is rendered, then tidied, then cut: cutting first spent the budget on lines that tidying merges.
   const lines: string[] = [];
-  let omitted = 0;
   const emit = (depth: number, text: string) => {
-    if (lines.length < options.maxLines) lines.push(`${"  ".repeat(depth)}- ${text}`);
-    else omitted++;
+    lines.push(`${"  ".repeat(depth)}- ${text}`);
   };
 
   /** The visible text of a subtree, for deciding whether a child text line repeats its parent's name. */
@@ -217,10 +216,7 @@ export function renderAXTree(nodes: AXNode[], options: RenderOptions): string[] 
     // A text field's children are its content, already shown as value=.
     if (role === "textbox" || role === "searchbox" || DATE_ROLES.has(role)) return;
     if (role === "Iframe" && node.backendDOMNodeId !== undefined) {
-      for (const line of options.frames?.get(node.backendDOMNodeId) ?? []) {
-        if (lines.length < options.maxLines) lines.push(`${"  ".repeat(depth + 1)}${line}`);
-        else omitted++;
-      }
+      for (const line of options.frames?.get(node.backendDOMNodeId) ?? []) lines.push(`${"  ".repeat(depth + 1)}${line}`);
       return;
     }
     // A child whose whole text is the node's name adds nothing: "link "Docs"" does not need "text "Docs"".
@@ -230,10 +226,9 @@ export function renderAXTree(nodes: AXNode[], options: RenderOptions): string[] 
 
   if (root) walk(root, 0, "");
   const tidied = tidy(lines);
-  lines.length = 0;
-  lines.push(...tidied);
-  if (omitted > 0) lines.push(`- … ${omitted} more lines (raise --max, or snapshot a smaller part of the page)`);
-  return lines;
+  if (tidied.length <= options.maxLines) return tidied;
+  const omitted = tidied.length - options.maxLines;
+  return [...tidied.slice(0, options.maxLines), `- … ${omitted} more lines (raise --max, or snapshot a smaller part of the page)`];
 }
 
 const TEXT_LINE = /^(\s*)- text "(.*)"$/;
