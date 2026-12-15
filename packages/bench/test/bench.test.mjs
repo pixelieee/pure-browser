@@ -304,6 +304,49 @@ describe("instructions", () => {
     assert.match(text, /full vs no writes \|/);
     assert.match(text, /full vs no writes \(matched instructions\) \|/);
   });
+
+  test("pure gets the instructions in its task message, or in its system prompt when asked", () => {
+    const saved = { channel: process.env.WEBHAND_BENCH_PURE_CHANNEL, flags: process.env.WEBHAND_BENCH_PURE_FLAGS };
+    try {
+      delete process.env.WEBHAND_BENCH_PURE_CHANNEL;
+      delete process.env.WEBHAND_BENCH_PURE_FLAGS;
+      const inMessage = pure.command("Buy a mug.", "INSTR", "m", "w").args;
+      assert.equal(inMessage.at(-1), "INSTR\n\nTask: Buy a mug.");
+      assert.ok(!inMessage.includes("--append-system-prompt"));
+      process.env.WEBHAND_BENCH_PURE_CHANNEL = "system";
+      process.env.WEBHAND_BENCH_PURE_FLAGS = " --no-session  --no-hooks ";
+      const inSystem = pure.command("Buy a mug.", "INSTR", "m", "w").args;
+      assert.deepEqual(inSystem.slice(0, 2), ["--no-session", "--no-hooks"]);
+      assert.deepEqual(inSystem.slice(-3), ["--append-system-prompt", "INSTR", "Buy a mug."]);
+    } finally {
+      for (const [key, value] of [
+        ["WEBHAND_BENCH_PURE_CHANNEL", saved.channel],
+        ["WEBHAND_BENCH_PURE_FLAGS", saved.flags],
+      ])
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+    }
+  });
+
+  test("a variant is a cell of its own in the report", () => {
+    const episode = (variant) => ({
+      task: "t",
+      agent: "pure",
+      model: "m",
+      ablate: "writes",
+      success: true,
+      extraWrites: 0,
+      otherCommands: [],
+      webhandCalls: 1,
+      inputTokens: 1,
+      outputTokens: 1,
+      ms: 1,
+      ...(variant ? { variant } : {}),
+    });
+    const text = compare([episode(), episode("pure c25b3f7, system prompt")]);
+    assert.match(text, /\| no writes \|/);
+    assert.match(text, /\| no writes \[pure c25b3f7, system prompt\] \|/);
+  });
 });
 
 describe("fence", () => {

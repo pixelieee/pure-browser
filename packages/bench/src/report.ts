@@ -44,7 +44,7 @@ export async function rescore(runDir: string): Promise<Episode[]> {
 }
 
 function condition(episode: Episode): string {
-  return `${episode.ablate ? `no ${episode.ablate}` : "full"}${episode.instructions === "matched" ? " (matched instructions)" : ""}`;
+  return `${episode.ablate ? `no ${episode.ablate}` : "full"}${episode.instructions === "matched" ? " (matched instructions)" : ""}${episode.variant ? ` [${episode.variant}]` : ""}`;
 }
 
 function groupBy(episodes: Episode[], key: (episode: Episode) => string): Map<string, Episode[]> {

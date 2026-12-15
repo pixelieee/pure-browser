@@ -100,6 +100,8 @@ export interface Episode {
   fenced?: string;
   /** Set when the instructions described the condition instead of full reports (see instructionsFor). */
   instructions?: "matched";
+  /** A label for what else differs from the default setup (agent build, instruction channel); its own cell. */
+  variant?: string;
 }
 
 /** Options for runEpisodes. */
@@ -119,6 +121,8 @@ export interface RunOptions {
   resume?: boolean;
   /** Instructions for the condition (see instructionsFor); default "shared". */
   instructions?: "shared" | "matched";
+  /** Recorded on every episode (see Episode.variant). */
+  variant?: string;
   /** Watch the agent's commands and stop an episode that reaches outside the run (default true; see fence.ts). */
   fence?: boolean;
   /** Base wait between attempts to start the agent, in milliseconds (default 2000; tests pass 0). */
@@ -401,6 +405,7 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
         ...(trace.providerError ? { providerError: trace.providerError } : {}),
         ...(result.fenced ? { fenced: result.fenced } : {}),
         ...(matched ? { instructions: "matched" as const } : {}),
+        ...(options.variant ? { variant: options.variant } : {}),
       };
       episodes.push(episode);
       await writeFile(join(dir, "episode.json"), JSON.stringify(episode, null, 2));

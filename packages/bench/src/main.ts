@@ -11,7 +11,7 @@ import { TASKS } from "./tasks.js";
 
 const USAGE = `usage:
   webhand-bench serve
-  webhand-bench run --agent pi|pure [--model <id>] [--task <id>]... [--repeat <n>] [--ablate effects|writes|advice] [--instructions shared|matched]
+  webhand-bench run --agent pi|pure [--model <id>] [--task <id>]... [--repeat <n>] [--ablate effects|writes|advice] [--instructions shared|matched] [--variant <label>]
                     [--browser launch|headed|extension] [--timeout <seconds>] [--out <dir> [--resume]] [--no-fence]
   webhand-bench report <run dir>...
 
@@ -100,6 +100,7 @@ async function main(words: string[]): Promise<number> {
       ...(rest.includes("--resume") ? { resume: true } : {}),
       ...(rest.includes("--no-fence") ? { fence: false } : {}),
       ...(option(rest, "instructions")[0] === "matched" ? { instructions: "matched" as const } : {}),
+      ...(option(rest, "variant")[0] ? { variant: option(rest, "variant")[0] } : {}),
       timeoutMs: Number(option(rest, "timeout")[0] ?? 420) * 1000,
       log: (line) => process.stdout.write(`${line}\n`),
     });

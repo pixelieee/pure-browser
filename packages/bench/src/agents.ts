@@ -109,13 +109,18 @@ export const pi: AgentAdapter = {
   },
 };
 
-/** pure (pixelieee/pure-agent), one task with NDJSON events. */
+/**
+ * pure (pixelieee/pure-agent), one task with NDJSON events. Builds before 0.1.x had no way to add to the system
+ * prompt, so the instructions go at the top of the task message unless WEBHAND_BENCH_PURE_CHANNEL=system, which uses
+ * --append-system-prompt (newer builds). WEBHAND_BENCH_PURE_FLAGS adds flags a build needs, space-separated.
+ */
 export const pure: AgentAdapter = {
   name: "pure",
   model: "deepseek-v4.1-flash",
   command: (prompt, instructions, model, cwd) => ({
     file: process.env.WEBHAND_BENCH_PURE || "pure",
     args: [
+      ...(process.env.WEBHAND_BENCH_PURE_FLAGS ?? "").split(/\s+/).filter(Boolean),
       "-P",
       "ark",
       "-m",
@@ -132,7 +137,9 @@ export const pure: AgentAdapter = {
       "60",
       "--pass-env",
       "WEBHAND_HOME,WEBHAND_SESSION,WEBHAND_BROWSER,WEBHAND_ABLATE",
-      `${instructions}\n\nTask: ${prompt}`,
+      ...(process.env.WEBHAND_BENCH_PURE_CHANNEL === "system"
+        ? ["--append-system-prompt", instructions, prompt]
+        : [`${instructions}\n\nTask: ${prompt}`]),
     ],
   }),
   parse(stdout) {
