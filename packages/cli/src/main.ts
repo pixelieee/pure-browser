@@ -129,8 +129,20 @@ async function main(argv: string[]): Promise<number> {
       await serveMcp(client, VERSION);
       return EXIT.ok;
     case "stop": {
-      const stopped = await stopDaemon(client);
-      process.stdout.write(stopped ? `stopped session ${client.session}\n` : `session ${client.session} was not running\n`);
+      const result = await stopDaemon(client);
+      if (result.status === "unresponsive") {
+        process.stderr.write(
+          `session ${client.session}: process ${result.pid} holds its state file but does not answer and is not recognisably its daemon; left running\n`,
+        );
+        return EXIT.failed;
+      }
+      process.stdout.write(
+        result.status === "stopped"
+          ? `stopped session ${client.session}\n`
+          : result.status === "killed"
+            ? `stopped session ${client.session}: its daemon (pid ${result.pid}) did not answer, so it and its browser were killed\n`
+            : `session ${client.session} was not running\n`,
+      );
       return EXIT.ok;
     }
     case "extension":

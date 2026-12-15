@@ -80,7 +80,8 @@ For MCP clients:
 | `tabs`, `tab <id>`, `close`, `back`, `forward`, `reload`, `status` | Pages and history. |
 
 A target is a ref from the last snapshot (`e12`) or a CSS selector that matches exactly one element.
-`--session <name>` runs independent sessions side by side; each has its own daemon and browser.
+`--session <name>` runs independent sessions side by side; each has its own daemon and browser. A daemon exits
+after 30 idle minutes; `webhand stop` ends it now, and kills it with its browser if it no longer answers.
 
 ## How it is built
 
@@ -95,10 +96,11 @@ real agents). Read [ARCHITECTURE.md](ARCHITECTURE.md) for the outcome contract a
 scored on what happened. See [packages/bench/README.md](packages/bench/README.md) and
 [docs/EVALUATION.md](docs/EVALUATION.md).
 
-First result, on the hazard webhand is built for: an order is committed, the gateway answers 504, the page says
-"try again". Over 16 episodes with two agents and two models, full reports gave 16 correct single orders. With
-the same tool minus the write line, 14 of 16 episodes placed a duplicate order. Preliminary (n = 8 per agent and
-condition, one task); the method and its limits are in the evaluation document.
+The hazard webhand is built for: an order is committed, the gateway answers 504, the page says "try again". With
+two agents (pi, pure) on two small models, n = 30 each, full reports gave the correct single order in 59 of 60
+episodes; the same tool without write lines gave a duplicate in 56 of 60, and a bare `ok` in 50 of 60. On the
+other seven tasks full reports never lowered success, and they were the cheapest condition. The fixtures are ours
+and the models small; the method and its limits are in the evaluation document.
 
 ## Status
 

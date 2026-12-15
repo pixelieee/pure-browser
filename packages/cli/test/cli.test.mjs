@@ -1,7 +1,8 @@
 // The command layer without a browser: argument parsing, report text, and the daemon's request checks.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -14,9 +15,11 @@ import {
   formatEffects,
   formatError,
   formatReport,
+  isDaemonOf,
   jsonSchema,
   parseArgv,
   runDaemon,
+  stopDaemon,
   usage,
 } from "../dist/index.js";
 
@@ -231,6 +234,82 @@ describe("daemon start", () => {
       assert.match(output, /session: pipe/);
     } finally {
       await new Promise((resolve) => spawn(process.execPath, [main, "stop"], { env, stdio: "ignore" }).on("close", resolve));
+      await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+  });
+});
+
+describe("daemon stop", () => {
+  const main = fileURLToPath(new URL("../dist/main.js", import.meta.url));
+  const alive = (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (error) {
+      return error.code === "EPERM";
+    }
+  };
+  // A process that holds a session's state file but answers nothing, as a daemon stuck after a hung command did.
+  const hung = async (home, session, words) => {
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", ...words], { stdio: "ignore", windowsHide: true });
+    await new Promise((resolve) => child.once("spawn", resolve));
+    const port = await new Promise((resolve) => {
+      const server = createServer();
+      server.listen(0, "127.0.0.1", () => {
+        const { port } = server.address();
+        server.close(() => resolve(port));
+      });
+    });
+    const state = { pid: child.pid, port, token: "x", session, browser: "launch", startedAt: new Date().toISOString() };
+    await writeFile(join(home, `daemon-${session}.json`), JSON.stringify(state));
+    return child;
+  };
+
+  test("a command line is recognised as this installation's daemon for the session", () => {
+    const line = `"${process.execPath}" "${main}" daemon --session s1 --browser launch --nonce ab`;
+    assert.equal(isDaemonOf(line, "s1"), true);
+    assert.equal(isDaemonOf(line, "s2"), false);
+    assert.equal(isDaemonOf(`"${process.execPath}" "${main}" daemon`, "s1"), true);
+    assert.equal(isDaemonOf(`"${process.execPath}" "${main}" status --session s1`, "s1"), false);
+    assert.equal(isDaemonOf(`"${process.execPath}" other.js daemon --session s1`, "s1"), false);
+    assert.equal(isDaemonOf(undefined, "s1"), false);
+  });
+
+  test("a daemon that does not answer is killed, and its state file removed", async () => {
+    const home = await mkdtemp(join(tmpdir(), "webhand-stop-"));
+    const child = await hung(home, "hung", [main, "daemon", "--session", "hung"]);
+    try {
+      const result = await stopDaemon({ home, session: "hung" }, 500);
+      assert.deepEqual(result, { status: "killed", pid: child.pid });
+      assert.equal(alive(child.pid), false);
+      await assert.rejects(readFile(join(home, "daemon-hung.json")));
+    } finally {
+      child.kill();
+      await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+  });
+
+  test("a process that is not recognisably the daemon is left alone", async () => {
+    const home = await mkdtemp(join(tmpdir(), "webhand-stop-"));
+    const child = await hung(home, "other", ["something-else"]);
+    try {
+      assert.deepEqual(await stopDaemon({ home, session: "other" }, 500), { status: "unresponsive", pid: child.pid });
+      assert.equal(alive(child.pid), true);
+    } finally {
+      child.kill();
+      await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+  });
+
+  test("a state file whose process is gone counts as not running and is removed", async () => {
+    const home = await mkdtemp(join(tmpdir(), "webhand-stop-"));
+    const child = await hung(home, "gone", []);
+    child.kill();
+    await new Promise((resolve) => (child.exitCode !== null || child.signalCode !== null ? resolve() : child.once("exit", resolve)));
+    try {
+      assert.deepEqual(await stopDaemon({ home, session: "gone" }, 500), { status: "not_running" });
+      await assert.rejects(readFile(join(home, "daemon-gone.json")));
+    } finally {
       await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });

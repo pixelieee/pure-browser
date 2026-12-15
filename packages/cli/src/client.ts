@@ -1,7 +1,8 @@
 // The client side of the daemon: find a running daemon for a session or start one, then run commands on it.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { WebhandError } from "@webhand/driver";
 import type { ErrorInfo } from "@webhand/protocol";
@@ -113,12 +114,99 @@ export async function runRemote(state: DaemonState, command: string, args: Recor
   return (await response.json()) as RunResult;
 }
 
-/** Asks a session's daemon to stop. Resolves false when none was running. */
-export async function stopDaemon(options: Pick<ClientOptions, "home" | "session">): Promise<boolean> {
-  const state = await findDaemon(options);
-  if (!state) return false;
-  await fetch(`http://127.0.0.1:${state.port}/shutdown`, { method: "POST", headers: { authorization: `Bearer ${state.token}` } }).catch(
-    () => undefined,
-  );
+/** What `stopDaemon` did. */
+export type StopResult =
+  | { status: "stopped" }
+  | { status: "killed"; pid: number }
+  | { status: "not_running" }
+  | { status: "unresponsive"; pid: number };
+
+/**
+ * Stops a session's daemon. A daemon that answers is asked to shut down and given time to close its browser. One that
+ * does not answer, or does not exit, is killed with its process tree (its browser), but only when its command line
+ * shows it is this installation's daemon for this session: a dead daemon's process id may since belong to anything.
+ */
+export async function stopDaemon(options: Pick<ClientOptions, "home" | "session">, waitMs = 10_000): Promise<StopResult> {
+  const files = sessionFiles(options.home, options.session);
+  const state = await readState(files.state);
+  if (!state) return { status: "not_running" };
+  if (await healthy(state)) {
+    await fetch(`http://127.0.0.1:${state.port}/shutdown`, { method: "POST", headers: { authorization: `Bearer ${state.token}` } }).catch(
+      () => undefined,
+    );
+    if (await exited(state.pid, waitMs)) return { status: "stopped" };
+  }
+  if (!alive(state.pid)) {
+    await forget(files.state, state.pid);
+    return { status: "not_running" };
+  }
+  if (!isDaemonOf(commandLine(state.pid), options.session)) return { status: "unresponsive", pid: state.pid };
+  killTree(state.pid);
+  await exited(state.pid, 5_000);
+  await forget(files.state, state.pid);
+  return { status: "killed", pid: state.pid };
+}
+
+/** True when a command line is this installation's daemon, started for `session` (or with the session left to the environment). */
+export function isDaemonOf(line: string | undefined, session: string): boolean {
+  if (!line) return false;
+  const main = fileURLToPath(new URL("./main.js", import.meta.url));
+  const normal = (text: string) => (process.platform === "win32" ? text.replaceAll("\\", "/").toLowerCase() : text);
+  if (!normal(line).includes(normal(main)) || !/(^|\s)daemon(\s|$)/.test(line)) return false;
+  const named = /--session[\s=]+"?([A-Za-z0-9_-]+)/.exec(line)?.[1];
+  return named === undefined || named === session;
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+async function exited(pid: number, ms: number): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  while (alive(pid)) {
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
   return true;
+}
+
+/** Removes a state file that still names `pid` (a newer daemon may have replaced it). */
+async function forget(path: string, pid: number): Promise<void> {
+  const state = await readState(path);
+  if (state?.pid === pid) await rm(path, { force: true });
+}
+
+function commandLine(pid: number): string | undefined {
+  if (process.platform === "linux") {
+    try {
+      return readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ").trim();
+    } catch {
+      return undefined;
+    }
+  }
+  const [file, args] =
+    process.platform === "win32"
+      ? ["powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`]]
+      : ["ps", ["-o", "command=", "-p", String(pid)]];
+  const result = spawnSync(file, args, { encoding: "utf8", windowsHide: true, timeout: 15_000 });
+  return result.status === 0 ? result.stdout.trim() || undefined : undefined;
+}
+
+/** Kills a process and its children (the daemon's browser). The daemon leads its own process group off Windows. */
+function killTree(pid: number): void {
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: 15_000 });
+    return;
+  }
+  for (const target of [-pid, pid]) {
+    try {
+      process.kill(target, "SIGKILL");
+      return;
+    } catch {}
+  }
 }
