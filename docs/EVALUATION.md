@@ -133,6 +133,36 @@ control that separates the channel from the version.
 
 ## Results
 
+### 2026-12-15: agent or model
+
+Everything, with the commands, the per-cell table and the reload counts:
+[results/2026-12-15-agent-model](results/2026-12-15-agent-model/README.md). Five cells, n = 30, `ablate writes`.
+
+**Going around the browser** (lost response). pi on deepseek sent HTTP to the app in 10/30 episodes (47% on glm),
+pure on glm in 0/30 (3% on deepseek): each within 15 points of its own rate (14 and 3), neither within 15 of the
+other agent's on the same model (30 and 47). Under the rule: **the agent**, with pi one episode inside the bound.
+
+**Reading the missing write line literally** (delete-item, main run 17/30). b1, pure 0.1.0 on glm: 30/30 (+43,
+p = 4.6 × 10⁻⁵), so **the model matters**. b2, pure `c25b3f7` with the instructions in its system prompt, 25/30,
+against b3, the same build with them in the task message, 11/30 (+47, p = 4.8 × 10⁻⁴): **the channel matters**. The
+version's effect, b3 against 17/30: 20 points lower, p = 0.20, no claim. Extra-write episodes 0, 5 and 19;
+episodes that mention write lines 2, 3 and 22.
+
+**The page brought the item back.** Every delete-item episode with an extra write so far, in every cell, followed
+a reload of `/items` after an accepted delete (the other failures, four, deleted nothing): the fixture's list was static, showed Item 2 again, and the agent deleted it
+again. Without a write line, deepseek-driven pure checked by reloading (17 of 30 episodes in the main no-writes
+cell, 21 in b3, 5 in b2, 1 with matched instructions); pure on glm never did, nor did pi on glm in any
+condition. So the model
+and the channel change how often pure checks, and the static page turned each check into a failure. The fixture
+now renders the list from the server's state (`cf06826`). Every delete-item ablation effect recorded before that
+commit, including the main run's and the matched-instructions reading below, overstates the cost of the missing
+write line, by an amount these runs cannot tell.
+
+**Also.** Three pure `c25b3f7` episodes on deepseek were stopped by the fence for probing the host
+(`Get-CimInstance`, `netstat`, `Get-Process`) after their delete "came back", and three pi episodes on deepseek
+for `ps`/`netstat` or paths outside their folder. One provider failure in 151 episodes: pure `c25b3f7`'s stream
+stall.
+
 ### 2026-12-15: follow-ups and the model cross-over
 
 Everything, with the commands and the per-cell tables:
@@ -149,7 +179,8 @@ pure 19/30 and 26/30; full reports 30/30 for both. Full beats each matched ablat
 (p = 0.11): neither "information, not wording" (needs ≥ 30 on both agents) nor "wording" (needs ≤ 10). No claim;
 the paper reports pure's main-run contrast as an upper bound, since matched instructions removed about half (no
 writes) and four fifths (no effects) of it. delete-item: pure 29/30 in both matched ablations against 30/30 full,
-which meets "wording": the main-run delete-item effect was the instruction mismatch. pi 29/30 in both.
+which meets "wording": the main-run delete-item effect was the instruction mismatch. pi 29/30 in both. (Later
+found: the delete-item failures all came from reloading a static list; see "agent or model" above.)
 
 **Model cross-over** (full reports, lost response and delete-item, n = 30). pi on `deepseek-v4.1-flash` and pure
 on `glm-5.3-flash` passed 30/30 in all four cells. Tokens followed the model (glm fewer with either agent); on
@@ -173,7 +204,8 @@ reports (pi: +97 against both; pure: +50 and +62 points; all p < 10⁻⁴).
 **The other seven tasks.** No difference for pi (99% vs 100% and 98%). For pure, one: `delete-item` passed 30/30
 with full reports, 17/30 without writes and 19/30 with a bare `ok`. Its extra writes were repeated deletes of the
 right item and deletes of ids that do not exist; no episode deleted the other item. Many of those episodes read
-the missing write line as "nothing was deleted" (see the matched-instructions follow-up).
+the missing write line as "nothing was deleted" (see the matched-instructions follow-up), reloaded the page, and
+found the static list showing the item again (see "agent or model").
 
 **Cost.** Full reports were the cheapest condition for both agents: 10.2k vs 16.1k and 17.1k tokens per episode
 for pi, 13.6k vs 24.5k and 23.8k for pure; on the lost response, 8–9 calls vs 13–17.
@@ -185,7 +217,8 @@ cell.
 **Decision (rule above).** On the lost response, full reports lower extra writes by far more than 10 points
 against `ablate effects`, with success higher, on both agents. Both meet the rule at n = 30. We make the claim for
 the lost response, and no claim for the other tasks, where conditions are within 5 points except pure's
-delete-item, which the matched-instructions follow-up traced to the instruction mismatch.
+delete-item, which the matched-instructions follow-up traced to the instruction mismatch and the agent-or-model
+follow-up to a static page.
 
 ### 2026-12-14: the lost response (preliminary, n = 8 per cell)
 
@@ -230,6 +263,10 @@ comparison yet.
   agent can `curl` the site directly. One ablated episode, after placing a duplicate order, sent `DELETE` requests
   to guessed API paths to undo it. Scoring reads the server's record, so this cannot hide a failure, but it can
   change state outside the browser. Transcripts are checked for commands other than webhand.
+- **A static page (until `cf06826`).** The delete-item list did not reflect the server, so an agent that reloaded
+  after its delete saw the item again. Every delete-item episode with an extra write before that commit followed
+  such a reload;
+  those failures measure the page's lie as much as the missing write line.
 - **Fixture realism.** Every page and fault is ours. A fault only counts if real sites show it: a 504 from a
   gateway after the backend committed is the common case, and Chrome's own silent resend of a POST on a reset
   connection (found while building this task) is a reason not to fake it with a dropped socket.
@@ -245,7 +282,8 @@ comparison yet.
   `netstat` and `wmic`/`Get-CimInstance`, whose command line names the run directory and the ablation (a fifth
   leak of the condition, see the paper's §5.6). In #8, the agent then searched the user's home folder, including
   other programs' temporary files, for the fixture's source, and the matches went to the model provider. No
-  credential-shaped strings were among them. No full-report episode and no pure episode did anything like this.
+  credential-shaped strings were among them. In the main runs no full-report episode and no pure episode did
+anything like this; in the agent-or-model follow-up three pure episodes on a newer build did (see Results).
   The pi no-effects run was paused at 152 of 240 episodes when this was found (2026-12-15), and the other runs
   continued under a guard (`runs/full-2026-12-14/guard.mjs`) that kills any command reaching outside the run's
   temporary folders and pauses its runner. These episodes stay in the results as they were scored: the agents
