@@ -203,6 +203,22 @@ comparison yet.
   The fixed guard then stopped pi no-writes `shop-order-lost-response` #26 at `netstat -ano | grep <port>; tasklist`
   and paused that run at 201 of 240; the stopped episode is not recorded. So probing the host is not confined to
   the bare-`ok` condition: pi did it once without write lines too.
+- **The fence, and what got past it (2026-12-15).** At the owner's choice (no WSL or other OS isolation for now),
+  the paused pi runs and the follow-ups resumed with the fence built into the runner instead of the guard: an
+  episode whose agent reaches outside is stopped and scored a failure (`note: stopped: reached outside`). Its first
+  version took Git Bash's `/tmp/wh-…` spelling of the run's own folder for an outside path and stopped every pi
+  episode at its first command; those runs were stopped within minutes and the 5 wrongly stopped episodes removed
+  (`c426190`). The fence then polled processes every 2 s, and short commands ran between polls: pi no-effects
+  lost-response #27 got `netstat` and `tasklist` output (local ports, node.exe ids) before the poll caught
+  `Get-CimInstance`, and pi advice #5 got the fixture server's command line, which names `--ablate advice`, before it
+  was stopped. Both episodes failed anyway (each placed two orders). Since `0333506` the runner also judges each
+  command as the agent announces it in its event stream, before it runs, and since `dc191e6` against the episode's
+  own folder only: pi writes-matched #15 had listed earlier episodes' folders and daemon logs, inside the run's
+  folder but not its own, before it was stopped searching pi's install. Replayed over the 1,760 episodes saved by
+  then, the final rule stops 13: 12 failed ablated episodes that reached outside and one passing full-report pi
+  episode that listed the run's home to debug webhand, which would now fail. Episodes before each change were
+  scored under the rule in force when they ran; every one the fence stopped was an ablated lost-response episode
+  that failed on the order count as well, so no success count depends on which rule applied.
 
 ## Running
 
