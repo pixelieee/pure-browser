@@ -52,7 +52,7 @@ agent ──shell──▶ webhand click e12 ──HTTP+token──▶ daemon (o
    (`~/.webhand/daemon-<session>.json`), and posts the command.
 2. **Daemon** validates the arguments again (the MCP path arrives as JSON), runs one command at a time per page, and
    answers with text for the model, JSON data, and an optional image. A command that names a page waits for that page
-   only. Commands that name none also run in the order they came. `status`, `pages` and `close <page>` wait for nothing,
+   only. Commands that name none also run in the order they came. `status`, `tabs` and `close <page>` wait for nothing,
    so they work beside a stuck page.
 3. **Driver** runs actions through `act()`, which decides the outcome (below).
 4. **Transport** carries DevTools commands and events. Everything above it is written once for both adapters. Every

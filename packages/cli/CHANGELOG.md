@@ -9,4 +9,4 @@
 - A report leads with `check` and a `warning:` line, not with `ok`, when the input went in but the page does not hold what
   was asked for.
 - A stuck page no longer blocks the session. Commands run one at a time per page, not per session, and `status`,
-  `pages` and `close <page>` wait for nothing.
+  `tabs` and `close <page>` wait for nothing.
