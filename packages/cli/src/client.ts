@@ -9,8 +9,11 @@ import type { ErrorInfo } from "@webhand/protocol";
 import type { Output } from "./commands.js";
 import { type DaemonState, sessionFiles } from "./paths.js";
 
-/** The daemon's answer to one command. */
-export type RunResult = { ok: true; output: Output } | { ok: false; error: ErrorInfo };
+/**
+ * The daemon's answer to one command. `notes` say what commands that were cancelled earlier had already done: their own
+ * callers got no answer.
+ */
+export type RunResult = ({ ok: true; output: Output } | { ok: false; error: ErrorInfo }) & { notes?: string[] };
 
 /** Where to find or how to start a daemon. */
 export interface ClientOptions {
@@ -140,14 +143,15 @@ async function startDetached(file: string, args: string[], env: NodeJS.ProcessEn
   });
 }
 
-/** Runs one command on a daemon. */
-export async function runRemote(state: DaemonState, command: string, args: Record<string, unknown>): Promise<RunResult> {
+/** Runs one command on a daemon. Aborting `signal`, or ending this process, cancels the command there. */
+export async function runRemote(state: DaemonState, command: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<RunResult> {
   let response: Response;
   try {
     response = await fetch(`http://127.0.0.1:${state.port}/run`, {
       method: "POST",
       headers: { authorization: `Bearer ${state.token}`, "content-type": "application/json" },
       body: JSON.stringify({ command, args }),
+      ...(signal ? { signal } : {}),
     });
   } catch (error) {
     throw new WebhandError("NOT_CONNECTED", `The webhand daemon stopped answering: ${error instanceof Error ? error.message : String(error)}.`, {

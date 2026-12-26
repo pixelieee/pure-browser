@@ -32,9 +32,13 @@ export async function serveMcp(options: ClientOptions, version: string): Promise
   const reply = (id: number | string, result: unknown) => write({ jsonrpc: "2.0", id, result });
   const fail = (id: number | string, code: number, message: string) => write({ jsonrpc: "2.0", id, error: { code, message } });
 
+  const running = new Map<number | string, AbortController>();
   const handle = async (request: JsonRpcRequest): Promise<void> => {
     const id = request.id;
-    if (id === undefined) return; // A notification.
+    if (id === undefined) {
+      if (request.method === "notifications/cancelled") running.get(request.params?.requestId as number | string)?.abort();
+      return;
+    }
     switch (request.method) {
       case "initialize": {
         const asked = String(request.params?.protocolVersion ?? "");
@@ -55,14 +59,22 @@ export async function serveMcp(options: ClientOptions, version: string): Promise
         const name = String(request.params?.name ?? "");
         const args = (request.params?.arguments ?? {}) as Record<string, unknown>;
         if (!COMMANDS.some((command) => command.name === name)) return fail(id, -32602, `Unknown tool ${name}`);
+        const cancel = new AbortController();
+        running.set(id, cancel);
         try {
-          const result = await runRemote(await ensureDaemon(options), name, args);
-          if (!result.ok) return reply(id, { content: [{ type: "text", text: errorText(result.error) }], isError: true });
-          const content: unknown[] = [{ type: "text", text: result.output.text }];
+          const daemon = await ensureDaemon(options);
+          if (cancel.signal.aborted) return;
+          const result = await runRemote(daemon, name, args, cancel.signal);
+          const content: unknown[] = (result.notes ?? []).map((text) => ({ type: "text", text }));
+          content.push({ type: "text", text: result.ok ? result.output.text : errorText(result.error) });
+          if (!result.ok) return reply(id, { content, isError: true });
           if (result.output.image) content.push({ type: "image", data: result.output.image.data, mimeType: result.output.image.mime });
           return reply(id, { content });
         } catch (error) {
+          if (cancel.signal.aborted) return; // A cancelled request gets no answer; the daemon stops the command.
           return reply(id, { content: [{ type: "text", text: errorText(toErrorInfo(error)) }], isError: true });
+        } finally {
+          running.delete(id);
         }
       }
       default:

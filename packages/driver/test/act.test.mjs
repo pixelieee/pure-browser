@@ -11,6 +11,7 @@ function fakePage(overrides = {}) {
     epoch: "p1.1",
     closed: undefined,
     dialog: undefined,
+    commit: () => undefined,
     openedMark: () => 0,
     openedSince: () => [],
     settle: async () => true,

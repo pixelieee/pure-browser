@@ -81,6 +81,7 @@ export async function act<P>(page: Page, steps: ActionSteps<P>, options: ActOpti
   let result: unknown;
   try {
     result = await steps.dispatch(prepared, () => {
+      if (!dispatched) page.commit();
       dispatched = true;
     });
   } catch (error) {

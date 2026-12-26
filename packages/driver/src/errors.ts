@@ -50,6 +50,11 @@ export class WebhandError extends Error {
   }
 }
 
+/** The error of a command that was cancelled before it sent any input. */
+export function cancelled(): WebhandError {
+  return new WebhandError("CANCELLED", "The command was cancelled before any input was sent.");
+}
+
 /** A transport failure in words for the caller. A page that does not answer is named as such, with what still works. */
 export function describeFailure(error: TransportError): string {
   if (error.reason !== "timeout") return error.message;

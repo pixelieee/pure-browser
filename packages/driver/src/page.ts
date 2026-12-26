@@ -2,7 +2,7 @@
 // rest of the driver needs to act safely: the document epoch (refs are bound to it), main-frame loading, open
 // dialogs, the network log, and where each frame sits in the top-level viewport.
 import type { PageState } from "@webhand/protocol";
-import { WebhandError } from "./errors.js";
+import { cancelled, WebhandError } from "./errors.js";
 import { isWrite, NetworkLog } from "./network.js";
 import { ACTIVE_ELEMENT } from "./pagescripts.js";
 import { type RefCounter, RefTable } from "./refs.js";
@@ -71,6 +71,9 @@ export class Page {
   private readonly waiters = new Set<() => void>();
   private readonly unsubscribe: () => void;
   private tail: Promise<unknown> = Promise.resolve();
+  /** The running command's cancellation, and whether it has begun to send input. */
+  private signal: AbortSignal | undefined;
+  private committed = false;
 
   private constructor(
     readonly id: string,
@@ -132,11 +135,57 @@ export class Page {
       .map(({ sessionId, frameId }) => ({ sessionId, frameId }));
   }
 
-  /** Runs work on this page after what was queued before it, so that two callers never interleave input. */
-  exclusive<T>(work: () => Promise<T>): Promise<T> {
-    const result = this.tail.then(work);
+  /**
+   * Runs work on this page after what was queued before it, so that two callers never interleave input. Work cancelled
+   * through `signal` before its turn does not run. Later it is interrupted with CANCELLED, but only until it commits.
+   */
+  exclusive<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const result = this.tail.then(async () => {
+      this.signal = signal;
+      this.committed = false;
+      try {
+        this.checkCancelled();
+        return await work();
+      } finally {
+        this.signal = undefined;
+      }
+    });
     this.tail = result.catch(() => undefined);
     return result;
+  }
+
+  /**
+   * Marks that the running command is about to send input; throws CANCELLED when it was cancelled. From here on a
+   * cancellation only ends the waiting: input that has begun is completed, so that no key or button stays down.
+   */
+  commit(): void {
+    this.checkCancelled();
+    this.committed = true;
+  }
+
+  /** Throws CANCELLED when the running command was cancelled before it sent any input. */
+  checkCancelled(): void {
+    if (this.signal?.aborted && !this.committed) throw cancelled();
+  }
+
+  /** Waits for a call that has no lasting effect, or until the running command is cancelled. */
+  private async interruptible<T>(call: Promise<T>): Promise<T> {
+    const signal = this.signal;
+    if (!signal || this.committed) return call;
+    let stop: () => void = () => undefined;
+    const interrupted = new Promise<never>((_, reject) => {
+      const onAbort = () => {
+        if (!this.committed) reject(cancelled());
+      };
+      signal.addEventListener("abort", onAbort);
+      stop = () => signal.removeEventListener("abort", onAbort);
+      if (signal.aborted) onAbort();
+    });
+    try {
+      return await Promise.race([call, interrupted]);
+    } finally {
+      stop();
+    }
   }
 
   /** Marks the page closed and stops listening. Called by the session when the tab goes away. */
@@ -180,7 +229,8 @@ export class Page {
   async send<T = unknown>(sessionId: string, method: string, params: Record<string, unknown> = {}, timeoutMs?: number): Promise<T> {
     if (this.closedReason)
       throw new WebhandError("PAGE_CLOSED", `The page closed: ${this.closedReason}.`, { outcome: "not_applied", retrySafety: "safe" });
-    return this.transport.send<T>(sessionId, method, params, timeoutMs);
+    this.checkCancelled();
+    return this.interruptible(this.transport.send<T>(sessionId, method, params, timeoutMs));
   }
 
   /**
@@ -372,14 +422,17 @@ export class Page {
 
   /**
    * Waits until the page is quiet: main document parsed (DOMContentLoaded) and no busy request for `quietMs`, or until `budgetMs`
-   * passes. Resolves true when quiet was reached. Driven by page and network events, plus a recheck while busy: a
+   * passes or the command is cancelled. Resolves true when quiet was reached. Driven by page and network events, plus a recheck while busy: a
    * request stops counting when it grows old, and no event says so.
    */
   settle(budgetMs: number, quietMs = 400): Promise<boolean> {
     return new Promise((resolve) => {
       let quietTimer: NodeJS.Timeout | undefined;
       let recheck: NodeJS.Timeout | undefined;
+      const signal = this.signal;
+      const onAbort = () => finish(false);
       const finish = (value: boolean) => {
+        signal?.removeEventListener("abort", onAbort);
         clearTimeout(quietTimer);
         clearTimeout(recheck);
         clearTimeout(budget);
@@ -398,7 +451,9 @@ export class Page {
       const budget = setTimeout(() => finish(false), budgetMs);
       const unsubscribeNetwork = this.network.onChange(check);
       this.waiters.add(check);
-      check();
+      signal?.addEventListener("abort", onAbort);
+      if (signal?.aborted) onAbort();
+      else check();
     });
   }
 

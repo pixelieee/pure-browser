@@ -2,7 +2,7 @@
 // at a time, so two callers never interleave input. Commands that name no page also run in the order they came, since
 // each may change which page is current. A command that names a page waits for that page only, so a stuck page holds up
 // nobody else.
-import { type Browser, type BrowserTarget, type Connection, type Page, RefCounter, connect } from "@webhand/driver";
+import { type Browser, type BrowserTarget, type Connection, type Page, RefCounter, cancelled, connect } from "@webhand/driver";
 
 /**
  * What a command waits for.
@@ -17,6 +17,7 @@ export class Session {
   private connection: Connection | undefined;
   private connecting: Promise<Connection> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
+  private left: string[] = [];
   /** Outlives a connection: after a reconnect, refs read in the lost browser are stale, not other elements. */
   private readonly refs = new RefCounter();
 
@@ -64,18 +65,34 @@ export class Session {
 
   /**
    * Runs work once what it waits for is done. `work` gets the id of the page that is held for it: `page` when given,
-   * else the current one; undefined when no page is open or none is held.
+   * else the current one; undefined when no page is open or none is held. Work whose `signal` aborts before its turn
+   * does not run; on a held page it is also interrupted until it sends input (see Page.exclusive).
    */
-  run<T>(work: (page?: string) => Promise<T>, waits: Waits = "page", page?: string): Promise<T> {
+  run<T>(work: (page?: string) => Promise<T>, waits: Waits = "page", page?: string, signal?: AbortSignal): Promise<T> {
     if (waits === "none") return work(page);
     const held = (id: string | undefined): Promise<T> => {
       const open = id === undefined ? undefined : this.connection?.browser.list().find((candidate) => candidate.id === id);
-      return open ? open.exclusive(() => work(open.id)) : work(id);
+      return open ? open.exclusive(() => work(open.id), signal) : work(id);
     };
     if (waits === "page" && page !== undefined) return held(page);
-    const result = this.queue.then(() => (waits === "page" ? held(this.connection?.browser.current) : work(page)));
+    const result = this.queue.then(() => {
+      if (signal?.aborted) throw cancelled();
+      return waits === "page" ? held(this.connection?.browser.current) : work(page);
+    });
     this.queue = result.catch(() => undefined);
     return result;
+  }
+
+  /** Keeps what a cancelled command had already done, for the next caller: nobody is left to read its answer. */
+  leave(note: string): void {
+    this.left = [...this.left, note].slice(-3);
+  }
+
+  /** What cancelled commands left since the last call, oldest first. */
+  takeLeft(): string[] {
+    const left = this.left;
+    this.left = [];
+    return left;
   }
 
   /** Closes the session's pages and the browser connection. */

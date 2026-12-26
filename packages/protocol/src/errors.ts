@@ -66,6 +66,12 @@ export const ERRORS = {
   },
   PAGE_CLOSED: { outcome: "unknown", retrySafety: "verify_first", recovery: "open_page", summary: "The page closed while the command ran." },
   TIMEOUT: { outcome: "unknown", retrySafety: "verify_first", recovery: "inspect", summary: "The command did not finish in time." },
+  CANCELLED: {
+    outcome: "not_applied",
+    retrySafety: "safe",
+    recovery: "none",
+    summary: "The caller cancelled the command before any input was sent.",
+  },
   CDP_ERROR: { outcome: "not_applied", retrySafety: "verify_first", recovery: "inspect", summary: "The browser rejected a protocol command." },
   INTERNAL: {
     outcome: "unknown",

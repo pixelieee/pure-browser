@@ -4,7 +4,7 @@ export * as actions from "./actions.js";
 export type { ClickArgs, FillResult, TargetArgs, UploadResult } from "./actions.js";
 export { Browser } from "./browser.js";
 export { type BrowserTarget, type Connection, connect, parseBrowserTarget } from "./connect.js";
-export { WebhandError, type WebhandErrorOptions, toErrorInfo } from "./errors.js";
+export { WebhandError, cancelled, type WebhandErrorOptions, toErrorInfo } from "./errors.js";
 export { type KeyChord, MODIFIERS, clickEvents, keyEvents, parseChord } from "./input.js";
 export { type LaunchOptions, type LaunchedChrome, findChrome, launchChrome } from "./launch.js";
 export { NetworkLog, type NetworkEntry, isWrite, toRequestEffect } from "./network.js";

@@ -159,12 +159,10 @@ async function main(argv: string[]): Promise<number> {
       const result = await runRemote(await ensureDaemon(client), command.name, args);
       if (options.json) {
         process.stdout.write(
-          `${JSON.stringify(result.ok ? { ok: true, ...(result.output.data as object), ...(result.output.image ? { image: result.output.image } : {}) } : result)}\n`,
+          `${JSON.stringify(result.ok ? { ok: true, ...(result.output.data as object), ...(result.output.image ? { image: result.output.image } : {}), ...(result.notes ? { notes: result.notes } : {}) } : result)}\n`,
         );
-      } else if (result.ok) {
-        process.stdout.write(`${result.output.text}\n`);
       } else {
-        process.stdout.write(`${errorText(result.error)}\n`);
+        process.stdout.write(`${[...(result.notes ?? []), result.ok ? result.output.text : errorText(result.error)].join("\n\n")}\n`);
       }
       return result.ok ? EXIT.ok : EXIT.failed;
     }

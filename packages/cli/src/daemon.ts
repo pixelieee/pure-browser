@@ -7,7 +7,8 @@ import { type IncomingMessage, type ServerResponse, createServer } from "node:ht
 import type { AddressInfo } from "node:net";
 import { type BrowserTarget, WebhandError, toErrorInfo } from "@webhand/driver";
 import { validate } from "./args.js";
-import { findCommand } from "./commands.js";
+import type { RunResult } from "./client.js";
+import { errorText, findCommand } from "./commands.js";
 import { type DaemonState, sessionFiles } from "./paths.js";
 import { Session } from "./session.js";
 
@@ -93,19 +94,34 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonHandle> {
       return;
     }
     if (request.method === "POST" && request.url === "/run") {
+      // The connection closing before the answer is written is how a caller cancels: an aborted request or a killed CLI.
+      const gone = new AbortController();
+      response.once("close", () => gone.abort());
       const body = JSON.parse(await readBody(request)) as { command?: string; args?: Record<string, unknown> };
+      const answer = (result: RunResult, acts: boolean, text: string): void => {
+        if (gone.signal.aborted) {
+          if (acts) session.leave(`An earlier \`${body.command}\` was cancelled too late to stop it. Do not repeat it blindly. Its report:\n${text}`);
+          return;
+        }
+        const notes = session.takeLeft();
+        send(response, 200, notes.length > 0 ? { ...result, notes } : result);
+      };
+      let acts = false;
       try {
         const command = findCommand(String(body.command));
         const args = validate(body.args ?? {}, command.params);
+        acts = command.acts ?? false;
         const takesPage = command.params.some((param) => param.name === "page");
         const output = await session.run(
-          (page) => command.run(session, takesPage && page !== undefined ? { ...args, page } : args),
+          (page) => command.run(session, takesPage && page !== undefined ? { ...args, page } : args, gone.signal),
           command.waits?.(args),
           args.page as string | undefined,
+          gone.signal,
         );
-        return send(response, 200, { ok: true, output });
+        return answer({ ok: true, output }, acts, output.text);
       } catch (error) {
-        return send(response, 200, { ok: false, error: toErrorInfo(error) });
+        const info = toErrorInfo(error);
+        return answer({ ok: false, error: info }, acts && info.outcome !== "not_applied", errorText(info));
       }
     }
     send(response, 404, { ok: false, error: { message: "not found" } });

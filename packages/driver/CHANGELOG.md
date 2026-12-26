@@ -14,3 +14,4 @@
 - Every call to the browser has a time limit, 15 s unless the call says otherwise (25 s for a navigation or a script). A
   page whose script never ends used to hang the caller for ever. A call that ran out of time is `TIMEOUT`: `not_applied`
   before the first input, `unknown` after it. No call is sent again.
+- `Page.exclusive` takes an `AbortSignal`. A command cancelled before its first input ends with `CANCELLED`.

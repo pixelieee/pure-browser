@@ -10,3 +10,6 @@
   was asked for.
 - A stuck page no longer blocks the session. Commands run one at a time per page, not per session, and `status`,
   `tabs` and `close <page>` wait for nothing.
+- An MCP cancellation (`notifications/cancelled`) stops the command, as does ending the CLI while it runs. A command that
+  had sent no input changes nothing. When input had gone in, the next answer of the session carries the report of the
+  cancelled command.

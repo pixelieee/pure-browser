@@ -54,6 +54,10 @@ agent ──shell──▶ webhand click e12 ──HTTP+token──▶ daemon (o
    answers with text for the model, JSON data, and an optional image. A command that names a page waits for that page
    only. Commands that name none also run in the order they came. `status`, `tabs` and `close <page>` wait for nothing,
    so they work beside a stuck page.
+   A caller cancels a command by closing its request: an MCP `notifications/cancelled`, or a CLI that is stopped. A
+   command that has sent no input yet ends at once and changes nothing. Input that has begun is completed, so that no
+   button stays down, and the waiting after it ends. Nobody reads that answer, so the next answer of the session carries
+   its report.
 3. **Driver** runs actions through `act()`, which decides the outcome (below).
 4. **Transport** carries DevTools commands and events. Everything above it is written once for both adapters. Every
    call has a time limit (`CALL_MS`, 15 s; 25 s for a navigation or a script) and is sent once.
@@ -68,6 +72,7 @@ the first input that can change the page.
 | During `prepare` (bad ref, covered element, disabled field, stale document, no answer in time) | `not_applied` | safe |
 | In `dispatch` before `markDispatched()` | `not_applied` | safe |
 | In a page script that checks before it mutates (option not found, not editable) | `not_applied` | safe |
+| Cancelled before `markDispatched()` | `not_applied` | safe |
 | After `markDispatched()` (connection lost, page crashed, no answer in time, script threw) | `unknown`, with the effects seen so far | check the page first |
 | It returned | `applied`, with effects; `settled: false` when the page was still busy at the budget | — |
 | It returned, but a read-back after settling differs or fails | `applied`, with effects and a `warning`; the report leads with `check`, not `ok` | look at the page |

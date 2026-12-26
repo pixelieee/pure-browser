@@ -1,10 +1,13 @@
 // The order commands run in, and a page whose script never ends, against a real headless Chrome with a throwaway
 // profile and pages on loopback. The Chrome part skips when none is installed (set WEBHAND_CHROME to one).
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 import { after, before, describe, test } from "node:test";
 import { findChrome } from "@webhand/driver";
 import { Session, runDaemon, runRemote } from "../dist/index.js";
@@ -32,7 +35,7 @@ describe("session order", () => {
   });
 });
 
-describe("a stuck page", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHROME)" }, () => {
+describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHROME)" }, () => {
   // Short enough for a test, long enough for a loaded machine to answer an ordinary call.
   const CALL_MS = 5000;
   let home;
@@ -54,7 +57,12 @@ describe("a stuck page", { skip: chrome ? false : "no Chrome found (set WEBHAND_
     server = createServer((request, response) => {
       if (request.method === "POST") {
         posts++;
-        onWrite();
+        onWrite(response);
+        if (request.url === "/held") return; // The test answers it.
+      }
+      if (request.url === "/order") {
+        response.writeHead(200, { "content-type": "text/html" });
+        return response.end("<button id=buy onclick=\"fetch('/held', { method: 'POST' })\">Buy</button>");
       }
       response.writeHead(200, { "content-type": "text/html" });
       response.end(request.url === "/stuck" ? html : "<h1>Fine</h1>");
@@ -71,7 +79,51 @@ describe("a stuck page", { skip: chrome ? false : "no Chrome found (set WEBHAND_
     await rm(home, { recursive: true, force: true });
   });
 
-  test("its click ends as unknown and is sent once, while other pages go on and it can be closed", async () => {
+  test("a cancelled wait gives the page back", async () => {
+    await run("open", { url: `${origin}/fine` });
+    const cancel = new AbortController();
+    const waiting = runRemote(daemon.state, "wait", { text: "never", timeout: 600_000 }, cancel.signal);
+    cancel.abort();
+    await assert.rejects(waiting);
+    assert.equal((await run("text")).text, "Fine");
+  });
+
+  test("an MCP cancellation ends the call without an answer, and the next answer says what it had done", async () => {
+    await run("open", { url: `${origin}/order` });
+    const before = posts;
+    let heldResponse;
+    const env = { ...process.env, WEBHAND_HOME: home, WEBHAND_SESSION: "t", WEBHAND_BROWSER: "" };
+    const child = spawn(process.execPath, [fileURLToPath(new URL("../dist/main.js", import.meta.url)), "mcp"], {
+      env,
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    const send = (message) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+    const call = (id, name, args) => send({ id, method: "tools/call", params: { name, arguments: args } });
+    const replies = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    try {
+      const held = new Promise((resolve) => {
+        onWrite = resolve;
+      });
+      // The page stays busy with the request, so without the cancellation this waits for ten minutes.
+      call(1, "click", { target: "#buy", settle: 600_000 });
+      heldResponse = await held;
+      send({ method: "notifications/cancelled", params: { requestId: 1, reason: "test" } });
+      call(2, "text", {});
+      const reply = JSON.parse((await replies.next()).value);
+      assert.equal(reply.id, 2);
+      assert.equal(reply.result.content.length, 2);
+      assert.match(reply.result.content[0].text, /earlier `click` was cancelled too late to stop it/);
+      assert.match(reply.result.content[0].text, /^write: POST .*\/held/m);
+      assert.equal(reply.result.content[1].text, "Buy");
+      assert.equal(posts, before + 1);
+    } finally {
+      heldResponse?.end();
+      child.stdin.end();
+      child.kill();
+    }
+  });
+
+  test("a click on a stuck page ends as unknown and is sent once, while other pages go on and it can be closed", async () => {
     assert.match((await run("open", { url: `${origin}/fine` })).text, /^ok · p1/);
     // Another site, so that Chrome gives it another process.
     assert.match((await run("open", { url: `${origin.replace("127.0.0.1", "localhost")}/stuck`, new: true })).text, /^ok · p2/);
@@ -90,10 +142,11 @@ describe("a stuck page", { skip: chrome ? false : "no Chrome found (set WEBHAND_
     assert.equal(stuck.retrySafety, "verify_first");
     assert.equal(stuck.effects.writes[0].method, "POST");
 
+    const sent = posts;
     const again = await run("click", { target: "#go", page: "p2" });
     assert.equal(again.code, "TIMEOUT");
     assert.equal(again.outcome, "not_applied");
-    assert.equal(posts, 1);
+    assert.equal(posts, sent);
 
     assert.match((await run("close", { id: "p2" })).text, /closed p2; current: p1/);
     assert.equal((await run("text")).text, "Fine");

@@ -2,7 +2,7 @@
 import { writeFile } from "node:fs/promises";
 import { resolve as resolvePath } from "node:path";
 import type { ActionReport, ErrorInfo } from "@webhand/protocol";
-import { type Page, WebhandError, actions, observe } from "@webhand/driver";
+import { type Page, WebhandError, actions, cancelled, observe } from "@webhand/driver";
 import type { Args, Param } from "./args.js";
 import { formatError, formatPage, formatReport } from "./format.js";
 import type { Session, Waits } from "./session.js";
@@ -21,7 +21,10 @@ export interface Command {
   params: Param[];
   /** What it waits for before it runs. Default "page". */
   waits?: (args: Args) => Waits;
-  run(session: Session, args: Args): Promise<Output>;
+  /** True when it can change a page, so that its outcome matters even to a caller that stopped waiting. */
+  acts?: boolean;
+  /** `signal` aborts when the caller stopped waiting. The page held for the command knows it already. */
+  run(session: Session, args: Args, signal?: AbortSignal): Promise<Output>;
 }
 
 const PAGE: Param = { name: "page", type: "string", description: "Page id (p1, p2, ...). Default: the current page." };
@@ -101,6 +104,7 @@ function action(name: string, summary: string, params: Param[], run: (page: Page
     name,
     summary,
     params: [...params, PAGE, NO_DIFF, SETTLE],
+    acts: true,
     run: async (session, args) => {
       const page = await session.page(str(args, "page"));
       return reportAction(page, args, () => run(page, args));
@@ -120,10 +124,16 @@ export const COMMANDS: Command[] = [
       SETTLE,
     ],
     waits: (args) => (args.new ? "session" : "page"),
-    run: async (session, args) => {
+    acts: true,
+    run: async (session, args, signal) => {
       const browser = await session.browser();
-      const page = args.new || browser.list().length === 0 ? await browser.newPage() : browser.page(str(args, "page"));
-      const report = await actions.navigate(page, str(args, "url") as string, actOptions(args));
+      const go = (page: Page) => actions.navigate(page, str(args, "url") as string, actOptions(args));
+      let report: ActionReport;
+      if (args.new || browser.list().length === 0) {
+        if (signal?.aborted) throw cancelled();
+        const page = await browser.newPage();
+        report = await page.exclusive(() => go(page), signal);
+      } else report = await go(browser.page(str(args, "page")));
       if (effectsAblated()) return { text: "ok", data: report };
       return { text: `${formatReport(shown(report), undefined, !ablated("advice"))}\nnext: snapshot to see the page`, data: shown(report) };
     },

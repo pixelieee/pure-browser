@@ -1,15 +1,17 @@
 // Page over a fake transport: what it does with events that are hard to produce on purpose in a real browser.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { Page } from "../dist/index.js";
+import { Page, act } from "../dist/index.js";
 
 /** A transport that answers every command at once, and lets the test emit events. */
 function fakeTransport() {
   const listeners = new Set();
   return {
     kind: "cdp",
-    send: async (_session, method) =>
-      method === "Page.getFrameTree" ? { frameTree: { frame: { id: "F", url: "https://a.test/", loaderId: "L" } } } : {},
+    send: async (_session, method) => {
+      if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "F", url: "https://a.test/", loaderId: "L" } } };
+      return method === "Runtime.evaluate" ? { result: { value: "Title" } } : {};
+    },
     onEvent: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -34,5 +36,63 @@ describe("Page", () => {
       (error) => error.code === "STALE_REF",
     );
     assert.notEqual(page.refs.refFor("CHILD", 5), framed);
+  });
+
+  test("a cancelled command stops before its input, or completes the input it has begun", async () => {
+    const transport = fakeTransport();
+    const page = await Page.attach("p1", transport, { targetId: "T", sessionId: "S" });
+    const isCancelled = (error) => error.code === "CANCELLED" && error.outcome === "not_applied" && error.retrySafety === "safe";
+    const sent = [];
+    const stuck = new AbortController();
+    const answer = transport.send;
+    transport.send = (session, method) => {
+      sent.push(method);
+      if (method !== "DOM.getBoxModel") return answer(session, method);
+      stuck.abort();
+      return new Promise(() => undefined);
+    };
+    const click = (prepare, onDown = () => undefined) => ({
+      prepare,
+      dispatch: async (_, markDispatched) => {
+        markDispatched();
+        await page.send("S", "down");
+        onDown();
+        await page.send("S", "up");
+      },
+    });
+
+    // While it waits for a call that never answers.
+    const waiting = page.exclusive(
+      () =>
+        act(
+          page,
+          click(() => page.send("S", "DOM.getBoxModel")),
+        ),
+      stuck.signal,
+    );
+    // Queued behind it, and cancelled before its turn.
+    const queued = page.exclusive(() => page.send("S", "queued"), AbortSignal.abort());
+    await assert.rejects(waiting, isCancelled);
+    await assert.rejects(queued, isCancelled);
+    assert.deepEqual(sent, ["DOM.getBoxModel"]);
+
+    // Between the two halves of a click: the button must not stay down, and the report says what was done.
+    const late = new AbortController();
+    const report = await page.exclusive(
+      () =>
+        act(
+          page,
+          click(
+            async () => undefined,
+            () => late.abort(),
+          ),
+          { settleMs: 60_000 },
+        ),
+      late.signal,
+    );
+    assert.deepEqual(sent.slice(1, 3), ["down", "up"]);
+    assert.equal(report.settled, false);
+    // The next command is not affected.
+    await page.exclusive(() => page.send("S", "next"));
   });
 });

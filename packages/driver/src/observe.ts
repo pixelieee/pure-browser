@@ -200,7 +200,9 @@ export async function wait(page: Page, args: WaitArgs): Promise<PageState> {
   if (conditions.length !== 1) throw new WebhandError("INVALID_INPUT", "Give exactly one of --text, --gone, --selector, --url or --idle.");
   const timeoutMs = args.timeoutMs ?? 10_000;
   if (args.idle) {
-    if (!(await page.settle(timeoutMs)))
+    const idle = await page.settle(timeoutMs);
+    page.checkCancelled();
+    if (!idle)
       throw new WebhandError("TIMEOUT", `The page did not become idle within ${timeoutMs} ms.`, {
         detail: {
           busy: page.network
@@ -226,6 +228,7 @@ export async function wait(page: Page, args: WaitArgs): Promise<PageState> {
         throw new WebhandError("INVALID_INPUT", `Invalid selector ${JSON.stringify(args.selector)}.`);
       return false; // The document is being replaced, or a script holds it; try again while there is time.
     });
+    page.checkCancelled();
     if (holds === true) return page.state();
     const left = deadline - Date.now();
     if (left <= 0) throw new WebhandError("TIMEOUT", `The condition did not hold within ${timeoutMs} ms.`);
