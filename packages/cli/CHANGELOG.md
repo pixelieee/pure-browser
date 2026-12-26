@@ -17,3 +17,6 @@
   folder. Load it in place of the folder in the repository.
 - Text that a page wrote is marked as page content in snapshots, `text`, `body`, script results and page changes. The data
   of `--json` is unchanged.
+- Breaking: `eval` is off, `open` takes only `http`, `https` and `about` addresses, and `upload` and `screenshot --out`
+  are limited to the working folder. `WEBHAND_ALLOW` and `WEBHAND_DIR` change that. Relative paths start in the caller's
+  folder; they used to start where the daemon had been started.

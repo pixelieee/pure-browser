@@ -23,12 +23,17 @@ logins, so the boundaries below matter.
   stay open.
 - **Passwords.** `fill` reads values back masked for password-like fields; reports never contain the typed secret.
 
+- **Files, addresses and scripts.** `upload` reads and `screenshot --out` writes only inside the working folder, links
+  followed; `open` takes only `http`, `https` and `about` addresses; `eval` is off. The user lifts a limit in the
+  environment of the CLI or the MCP server (`WEBHAND_DIR`, `WEBHAND_ALLOW`). No command and no page can.
 - **Page text.** What a page wrote (snapshots, text, response bodies, script results, page changes) is given to the model
   between marks that carry a random id, so the page cannot write the end mark; titles, dialog messages and element names
   are quoted. The MCP instructions and `webhand help` say that such text is data, not instructions.
 
 ## What webhand does not protect against
 
+- An agent with a shell of its own can set those variables, or read and send files without webhand. For such an agent the
+  limits stop mistakes, not intent. They bind an agent that reaches webhand only through MCP.
 - A model can still follow instructions it reads on a page. The marks make the origin plain; they do not enforce it.
 - An agent you run can do in the browser anything you could do in those tabs, including submitting forms and
   spending money. Use `launch` mode (a separate profile) when the agent should not have your logins.

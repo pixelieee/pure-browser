@@ -69,6 +69,18 @@ For MCP clients:
 { "mcpServers": { "webhand": { "command": "node", "args": ["/path/to/webhand/packages/cli/dist/main.js", "mcp"] } } }
 ```
 
+What an agent may do beyond driving pages is up to you, through the environment of the MCP server or the CLI (`env` in
+the configuration above):
+
+| | Without it | |
+|---|---|---|
+| `WEBHAND_DIR=<folder>` | the working folder | The only folder `upload` reads from and `screenshot --out` writes to. The home folder and the root of a drive count only when named here. |
+| `WEBHAND_ALLOW=eval` | off | Run scripts in the page. |
+| `WEBHAND_ALLOW=outside-files` | off | Read and write files anywhere. |
+| `WEBHAND_ALLOW=file:` (any scheme) | `http:`, `https:`, `about:` | Open addresses of that scheme too. |
+
+`WEBHAND_ALLOW` takes several, separated by commas.
+
 ## Commands
 
 | | |
@@ -81,7 +93,7 @@ For MCP clients:
 | `select`, `check`, `uncheck`, `upload`, `hover`, `scroll` | The rest of the form and page vocabulary. `check` is idempotent; `upload` reads back the files the input holds. |
 | `dialog accept\|dismiss` | Handle an alert, confirm or prompt. |
 | `wait --text/--gone/--selector/--url/--idle` | Wait for a condition. |
-| `text`, `screenshot`, `eval` | Read text, capture pixels, run JavaScript (its effects are reported too). |
+| `text`, `screenshot`, `eval` | Read text, capture pixels, run JavaScript (its effects are reported too; off unless you allow it). |
 | `network [--writes]`, `body <id>` | The page's requests; the body of one. |
 | `tabs`, `tab <id>`, `close`, `back`, `forward`, `reload`, `status` | Pages and history. |
 

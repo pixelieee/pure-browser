@@ -9,6 +9,7 @@ import { type BrowserTarget, WebhandError, toErrorInfo } from "@webhand/driver";
 import { validate } from "./args.js";
 import type { RunResult } from "./client.js";
 import { errorText, findCommand } from "./commands.js";
+import { limitsOf } from "./limits.js";
 import { type DaemonState, sessionFiles } from "./paths.js";
 import { Session } from "./session.js";
 
@@ -97,7 +98,7 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonHandle> {
       // The connection closing before the answer is written is how a caller cancels: an aborted request or a killed CLI.
       const gone = new AbortController();
       response.once("close", () => gone.abort());
-      const body = JSON.parse(await readBody(request)) as { command?: string; args?: Record<string, unknown> };
+      const body = JSON.parse(await readBody(request)) as { command?: string; args?: Record<string, unknown>; limits?: unknown };
       const answer = (result: RunResult, acts: boolean, text: string): void => {
         if (gone.signal.aborted) {
           if (acts) session.leave(`An earlier \`${body.command}\` was cancelled too late to stop it. Do not repeat it blindly. Its report:\n${text}`);
@@ -109,7 +110,8 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonHandle> {
       let acts = false;
       try {
         const command = findCommand(String(body.command));
-        const args = validate(body.args ?? {}, command.params);
+        const given = validate(body.args ?? {}, command.params);
+        const args = (await command.admit?.(given, limitsOf(body.limits))) ?? given;
         acts = command.acts ?? false;
         const takesPage = command.params.some((param) => param.name === "page");
         const output = await session.run(

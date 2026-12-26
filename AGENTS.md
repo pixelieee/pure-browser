@@ -72,6 +72,8 @@ bench               ← driver, protocol
   by name.
 - The daemon listens on loopback only, requires its token, and refuses requests with an `Origin` header or a
   foreign `Host`. Keep all three.
+- What a caller may do beyond driving pages (`limits.ts`: files, URL schemes, `eval`) comes from the environment of the
+  CLI or the MCP server, never from a command's arguments, and the daemon checks it before a command runs.
 - The extension attaches only to tabs the host opened and their popups, and detaches from all of them when the
   host disconnects. Never widen that.
 

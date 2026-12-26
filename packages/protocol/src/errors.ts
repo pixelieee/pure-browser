@@ -66,6 +66,7 @@ export const ERRORS = {
   },
   PAGE_CLOSED: { outcome: "unknown", retrySafety: "verify_first", recovery: "open_page", summary: "The page closed while the command ran." },
   TIMEOUT: { outcome: "unknown", retrySafety: "verify_first", recovery: "inspect", summary: "The command did not finish in time." },
+  NOT_ALLOWED: { outcome: "not_applied", retrySafety: "forbidden", recovery: "none", summary: "The user has not allowed this. See WEBHAND_ALLOW." },
   CANCELLED: {
     outcome: "not_applied",
     retrySafety: "safe",

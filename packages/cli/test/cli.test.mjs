@@ -257,9 +257,10 @@ describe("mcp", () => {
     await rm(home, { recursive: true, force: true });
     assert.equal(replies[0].result.protocolVersion, "2025-06-18");
     assert.equal(replies[0].result.serverInfo.name, "webhand");
+    // eval is offered only when the user allows it.
     assert.deepEqual(
       replies[1].result.tools.map((tool) => tool.name),
-      COMMANDS.map((command) => command.name),
+      COMMANDS.map((command) => command.name).filter((name) => name !== "eval"),
     );
   });
 });

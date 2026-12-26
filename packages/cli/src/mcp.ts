@@ -5,6 +5,7 @@ import { toErrorInfo } from "@webhand/driver";
 import { jsonSchema } from "./args.js";
 import { type ClientOptions, ensureDaemon, runRemote } from "./client.js";
 import { COMMANDS, errorText } from "./commands.js";
+import type { Limits } from "./limits.js";
 
 interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -26,8 +27,10 @@ const INSTRUCTIONS = [
   "A `beacon:` line is a fire-and-forget ping (usually analytics) the page sent on its own, not a change you made.",
 ].join(" ");
 
-/** Serves MCP on stdin/stdout until stdin closes. */
-export async function serveMcp(options: ClientOptions, version: string): Promise<void> {
+/** Serves MCP on stdin/stdout until stdin closes. Every call runs within `limits`. */
+export async function serveMcp(options: ClientOptions, limits: Limits, version: string): Promise<void> {
+  // A tool that would only be refused is not offered.
+  const offered = COMMANDS.filter((command) => command.name !== "eval" || limits.allow.includes("eval"));
   const write = (message: unknown): void => {
     process.stdout.write(`${JSON.stringify(message)}\n`);
   };
@@ -55,18 +58,18 @@ export async function serveMcp(options: ClientOptions, version: string): Promise
         return reply(id, {});
       case "tools/list":
         return reply(id, {
-          tools: COMMANDS.map((command) => ({ name: command.name, description: command.summary, inputSchema: jsonSchema(command.params) })),
+          tools: offered.map((command) => ({ name: command.name, description: command.summary, inputSchema: jsonSchema(command.params) })),
         });
       case "tools/call": {
         const name = String(request.params?.name ?? "");
         const args = (request.params?.arguments ?? {}) as Record<string, unknown>;
-        if (!COMMANDS.some((command) => command.name === name)) return fail(id, -32602, `Unknown tool ${name}`);
+        if (!offered.some((command) => command.name === name)) return fail(id, -32602, `Unknown tool ${name}`);
         const cancel = new AbortController();
         running.set(id, cancel);
         try {
           const daemon = await ensureDaemon(options);
           if (cancel.signal.aborted) return;
-          const result = await runRemote(daemon, name, args, cancel.signal);
+          const result = await runRemote(daemon, name, args, { limits, signal: cancel.signal });
           const content: unknown[] = (result.notes ?? []).map((text) => ({ type: "text", text }));
           content.push({ type: "text", text: result.ok ? result.output.text : errorText(result.error) });
           if (!result.ok) return reply(id, { content, isError: true });

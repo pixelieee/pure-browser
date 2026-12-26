@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { WebhandError } from "@webhand/driver";
 import type { ErrorInfo } from "@webhand/protocol";
 import type { Output } from "./commands.js";
+import type { Limits } from "./limits.js";
 import { type DaemonState, sessionFiles } from "./paths.js";
 
 /**
@@ -143,14 +144,19 @@ async function startDetached(file: string, args: string[], env: NodeJS.ProcessEn
   });
 }
 
-/** Runs one command on a daemon. Aborting `signal`, or ending this process, cancels the command there. */
-export async function runRemote(state: DaemonState, command: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<RunResult> {
+/** Runs one command on a daemon, within `limits`. Aborting `signal`, or ending this process, cancels the command there. */
+export async function runRemote(
+  state: DaemonState,
+  command: string,
+  args: Record<string, unknown>,
+  { limits, signal }: { limits?: Limits; signal?: AbortSignal } = {},
+): Promise<RunResult> {
   let response: Response;
   try {
     response = await fetch(`http://127.0.0.1:${state.port}/run`, {
       method: "POST",
       headers: { authorization: `Bearer ${state.token}`, "content-type": "application/json" },
-      body: JSON.stringify({ command, args }),
+      body: JSON.stringify({ command, args, limits }),
       ...(signal ? { signal } : {}),
     });
   } catch (error) {

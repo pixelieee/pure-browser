@@ -138,7 +138,7 @@ export const pure: AgentAdapter = {
       "--max-turns",
       "60",
       "--pass-env",
-      "WEBHAND_HOME,WEBHAND_SESSION,WEBHAND_BROWSER,WEBHAND_ABLATE",
+      "WEBHAND_HOME,WEBHAND_SESSION,WEBHAND_BROWSER,WEBHAND_ABLATE,WEBHAND_ALLOW",
       ...(process.env.WEBHAND_BENCH_PURE_CHANNEL === "system"
         ? ["--append-system-prompt", instructions, prompt]
         : [`${instructions}\n\nTask: ${prompt}`]),

@@ -1,10 +1,10 @@
 // The command registry: every webhand command, declared once. The CLI, the daemon and the MCP server all run these.
 import { writeFile } from "node:fs/promises";
-import { resolve as resolvePath } from "node:path";
 import type { ActionReport, ErrorInfo } from "@webhand/protocol";
 import { type Page, WebhandError, actions, cancelled, observe } from "@webhand/driver";
 import type { Args, Param } from "./args.js";
 import { formatError, formatPage, formatReport, pageContent } from "./format.js";
+import { type Limits, admitFile, admitScript, admitUrl } from "./limits.js";
 import type { Session, Waits } from "./session.js";
 
 /** What a command returns: text for a model, data for --json, and an optional image. */
@@ -19,6 +19,8 @@ export interface Command {
   name: string;
   summary: string;
   params: Param[];
+  /** Checks the arguments against what the caller may do, and returns them with full paths and addresses. Throws NOT_ALLOWED. */
+  admit?: (args: Args, limits: Limits) => Args | Promise<Args>;
   /** What it waits for before it runs. Default "page". */
   waits?: (args: Args) => Waits;
   /** True when it can change a page, so that its outcome matters even to a caller that stopped waiting. */
@@ -125,6 +127,7 @@ export const COMMANDS: Command[] = [
     ],
     waits: (args) => (args.new ? "session" : "page"),
     acts: true,
+    admit: (args, limits) => ({ ...args, url: admitUrl(str(args, "url") as string, limits) }),
     run: async (session, args, signal) => {
       const browser = await session.browser();
       const go = (page: Page) => actions.navigate(page, str(args, "url") as string, actOptions(args));
@@ -236,13 +239,16 @@ export const COMMANDS: Command[] = [
   action("hover", "Move the mouse over an element.", [TARGET, EPOCH], (page, args) =>
     actions.hover(page, { target: str(args, "target") as string, ...epochOf(args) }, actOptions(args)),
   ),
-  action(
-    "upload",
-    "Set the files of an <input type=file> (a file line in the snapshot) and read back the names and sizes it holds.",
-    [TARGET, { name: "files", type: "strings", positional: true, required: true, description: "File paths." }, EPOCH],
-    (page, args) =>
-      actions.upload(page, { target: str(args, "target") as string, files: args.files as string[], ...epochOf(args) }, actOptions(args)),
-  ),
+  {
+    ...action(
+      "upload",
+      "Set the files of an <input type=file> (a file line in the snapshot) and read back the names and sizes it holds.",
+      [TARGET, { name: "files", type: "strings", positional: true, required: true, description: "File paths, in the working folder." }, EPOCH],
+      (page, args) =>
+        actions.upload(page, { target: str(args, "target") as string, files: args.files as string[], ...epochOf(args) }, actOptions(args)),
+    ),
+    admit: async (args, limits) => ({ ...args, files: await Promise.all((args.files as string[]).map((file) => admitFile(file, limits))) }),
+  },
   action(
     "scroll",
     "Scroll the page, or the area under a --target, with the mouse wheel.",
@@ -280,12 +286,18 @@ export const COMMANDS: Command[] = [
       return actions.dialog(page, { accept: args.choice === "accept", ...(text === undefined ? {} : { text }) }, actOptions(args));
     },
   ),
-  action(
-    "eval",
-    "Run JavaScript in the page; the value of the last expression is returned.",
-    [{ name: "script", type: "string", positional: true, required: true, rest: true, description: "JavaScript." }],
-    (page, args) => actions.evaluate(page, { script: str(args, "script") as string }, actOptions(args)),
-  ),
+  {
+    ...action(
+      "eval",
+      "Run JavaScript in the page; the value of the last expression is returned. Off unless WEBHAND_ALLOW has eval.",
+      [{ name: "script", type: "string", positional: true, required: true, rest: true, description: "JavaScript." }],
+      (page, args) => actions.evaluate(page, { script: str(args, "script") as string }, actOptions(args)),
+    ),
+    admit: (args, limits) => {
+      admitScript(limits);
+      return args;
+    },
+  },
   {
     name: "text",
     summary: "Visible text of the page or of one element.",
@@ -309,18 +321,23 @@ export const COMMANDS: Command[] = [
       { ...TARGET, positional: false, required: false },
       EPOCH,
       { name: "full", type: "boolean", description: "The whole page, not only the viewport." },
-      { name: "out", type: "string", description: "File to write (.png or .jpg)." },
+      { name: "out", type: "string", description: "File to write (.png or .jpg), in the working folder." },
       PAGE,
     ],
+    admit: async (args, limits) => {
+      const out = str(args, "out");
+      if (out === undefined) return args;
+      if (!/\.(png|jpe?g)$/i.test(out)) throw new WebhandError("INVALID_INPUT", "--out must end in .png or .jpg.");
+      return { ...args, out: await admitFile(out, limits, true) };
+    },
     run: async (session, args) => {
       const page = await session.page(str(args, "page"));
       const out = str(args, "out");
       const format = out && /\.jpe?g$/i.test(out) ? "jpeg" : "png";
       const shot = await observe.screenshot(page, { ...targetOf(args), fullPage: args.full === true, format });
       if (out) {
-        const path = resolvePath(out);
-        await writeFile(path, Buffer.from(shot.data, "base64"));
-        return { text: `saved ${path}`, data: { path, mime: shot.mime } };
+        await writeFile(out, Buffer.from(shot.data, "base64"));
+        return { text: `saved ${out}`, data: { path: out, mime: shot.mime } };
       }
       return {
         text: `screenshot of ${page.id} (${shot.mime})`,

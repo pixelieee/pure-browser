@@ -82,7 +82,7 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
   test("a cancelled wait gives the page back", async () => {
     await run("open", { url: `${origin}/fine` });
     const cancel = new AbortController();
-    const waiting = runRemote(daemon.state, "wait", { text: "never", timeout: 600_000 }, cancel.signal);
+    const waiting = runRemote(daemon.state, "wait", { text: "never", timeout: 600_000 }, { signal: cancel.signal });
     cancel.abort();
     await assert.rejects(waiting);
     assert.equal((await run("text")).data.text, "Fine");
