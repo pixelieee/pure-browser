@@ -4,7 +4,7 @@ import { resolve as resolvePath } from "node:path";
 import type { ActionReport, ErrorInfo } from "@webhand/protocol";
 import { type Page, WebhandError, actions, cancelled, observe } from "@webhand/driver";
 import type { Args, Param } from "./args.js";
-import { formatError, formatPage, formatReport } from "./format.js";
+import { formatError, formatPage, formatReport, pageContent } from "./format.js";
 import type { Session, Waits } from "./session.js";
 
 /** What a command returns: text for a model, data for --json, and an optional image. */
@@ -161,7 +161,7 @@ export const COMMANDS: Command[] = [
         ...(args.interactive === true ? { interactive: true } : {}),
         ...(max === undefined ? {} : { maxLines: max }),
       });
-      return { text: observe.formatSnapshot(result), data: result };
+      return { text: observe.formatSnapshot(result, pageContent), data: result };
     },
   },
   action(
@@ -299,7 +299,7 @@ export const COMMANDS: Command[] = [
       const page = await session.page(str(args, "page"));
       const max = num(args, "max");
       const text = await observe.text(page, { ...targetOf(args), ...(max === undefined ? {} : { maxChars: max }) });
-      return { text, data: { text } };
+      return { text: text ? pageContent(text) : "no visible text", data: { text } };
     },
   },
   {
@@ -389,7 +389,7 @@ export const COMMANDS: Command[] = [
       const page = await session.page(str(args, "page"));
       const max = num(args, "max");
       const body = await observe.responseBody(page, { id: str(args, "id") as string, ...(max === undefined ? {} : { maxChars: max }) });
-      return { text: body.truncated ? `${body.body}\n… truncated` : body.body, data: body };
+      return { text: `${pageContent(body.body)}${body.truncated ? "\n… truncated" : ""}`, data: body };
     },
   },
   {

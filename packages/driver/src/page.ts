@@ -279,7 +279,7 @@ export class Page {
       replMode: true,
     };
     const read = await this.send<EvalResult>(this.sessionId, "Runtime.evaluate", params, options.timeoutMs ?? SCRIPT_MS);
-    if (read.exceptionDetails) throw new WebhandError("PAGE_SCRIPT_ERROR", describeException(read.exceptionDetails));
+    if (read.exceptionDetails) throw pageScriptError(describeException(read.exceptionDetails));
     return read.result.value;
   }
 
@@ -297,7 +297,7 @@ export class Page {
       const message = describeException(read.exceptionDetails);
       const code = BRACKET_CODE.exec(message)?.[1];
       if (code && isDriverCode(code)) throw new WebhandError(code, message.replace(BRACKET_CODE, ""));
-      throw new WebhandError("PAGE_SCRIPT_ERROR", message);
+      throw pageScriptError(message);
     }
     return read.result.value as T;
   }
@@ -619,4 +619,9 @@ function describeException(details: NonNullable<EvalResult["exceptionDetails"]>)
       .replace(/^\w*Error:\s*/, "")
       .split("\n")[0] ?? text
   );
+}
+
+/** A page's exception for the caller, quoted: the page chose the words. */
+function pageScriptError(message: string): WebhandError {
+  return new WebhandError("PAGE_SCRIPT_ERROR", `The page's JavaScript threw ${JSON.stringify(message)}.`);
 }

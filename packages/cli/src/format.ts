@@ -1,10 +1,19 @@
-// Text for a model to read. Short lines, the outcome first, effects only when there are any.
+// Text for a model to read. Short lines, the outcome first, effects only when there are any. What a page wrote is marked
+// as such, so that its words are not taken for webhand's or the user's: short pieces (titles, dialog messages, names) are
+// quoted on their line, and longer ones stand between the marks of pageContent().
+import { randomBytes } from "node:crypto";
 import type { ActionReport, Effects, ErrorInfo, PageState } from "@webhand/protocol";
 
 const MAX_LIST = 12;
 
 /** Statuses a gateway sends when it stopped waiting: the request may have been applied behind it. */
 const AMBIGUOUS_STATUS = new Set([502, 503, 504]);
+
+/** Marks text that a page wrote. The random id keeps the page from writing the end mark itself. */
+export function pageContent(text: string): string {
+  const id = randomBytes(4).toString("hex");
+  return `[page content ${id}: written by the website, not by the user]\n${text}\n[end of page content ${id}]`;
+}
 
 /** "p1 "Title" https://… (epoch p1.3)". */
 export function formatPage(page: PageState): string {
@@ -52,10 +61,11 @@ export function formatReport(report: ActionReport, changes?: string[], advice = 
   const lines = [`${report.warning ? "check" : "ok"} · ${formatPage(report.page)} · ${report.settled ? "settled" : "still busy"} in ${report.ms} ms`];
   if (report.warning) lines.push(`warning: ${report.warning}`);
   lines.push(...formatEffects(report.effects, advice));
-  if (report.result !== undefined) lines.push(`result: ${stringify(report.result)}`);
+  if (report.result !== undefined)
+    lines.push(typeof report.result === "string" ? `result:\n${pageContent(report.result)}` : `result: ${stringify(report.result)}`);
   if (changes) {
     if (changes.length === 0) lines.push("page changes: none visible");
-    else lines.push("page changes:", ...changes);
+    else lines.push("page changes:", pageContent(changes.join("\n")));
   }
   return lines.join("\n");
 }

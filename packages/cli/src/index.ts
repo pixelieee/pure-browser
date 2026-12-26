@@ -13,7 +13,7 @@ export {
 } from "./client.js";
 export { COMMANDS, type Command, type Output, ablated, errorText, findCommand } from "./commands.js";
 export { type DaemonHandle, type DaemonOptions, runDaemon } from "./daemon.js";
-export { formatEffects, formatError, formatPage, formatReport } from "./format.js";
+export { formatEffects, formatError, formatPage, formatReport, pageContent } from "./format.js";
 export { serveMcp } from "./mcp.js";
 export { type DaemonState, checkSessionName, sessionFiles, webhandHome } from "./paths.js";
 export { Session, type Waits } from "./session.js";

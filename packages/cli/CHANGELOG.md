@@ -15,3 +15,5 @@
   cancelled command.
 - `webhand extension` writes a copy of the extension to `~/.webhand/extension`, paired with this webhand, and prints that
   folder. Load it in place of the folder in the repository.
+- Text that a page wrote is marked as page content in snapshots, `text`, `body`, script results and page changes. The data
+  of `--json` is unchanged.

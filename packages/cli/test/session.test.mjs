@@ -85,7 +85,7 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
     const waiting = runRemote(daemon.state, "wait", { text: "never", timeout: 600_000 }, cancel.signal);
     cancel.abort();
     await assert.rejects(waiting);
-    assert.equal((await run("text")).text, "Fine");
+    assert.equal((await run("text")).data.text, "Fine");
   });
 
   test("an MCP cancellation ends the call without an answer, and the next answer says what it had done", async () => {
@@ -114,7 +114,7 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
       assert.equal(reply.result.content.length, 2);
       assert.match(reply.result.content[0].text, /earlier `click` was cancelled too late to stop it/);
       assert.match(reply.result.content[0].text, /^write: POST .*\/held/m);
-      assert.equal(reply.result.content[1].text, "Buy");
+      assert.match(reply.result.content[1].text, /^\[page content .*\nBuy\n\[end of page content .*\]$/);
       assert.equal(posts, before + 1);
     } finally {
       heldResponse?.end();
@@ -133,7 +133,7 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
     });
     const click = run("click", { target: "#go", page: "p2" });
     await wrote; // From here on the page is stuck.
-    const beside = await Promise.race([run("text", { page: "p1" }).then((output) => output.text), click.then(() => "the click ended first")]);
+    const beside = await Promise.race([run("text", { page: "p1" }).then((output) => output.data.text), click.then(() => "the click ended first")]);
     assert.equal(beside, "Fine");
 
     const stuck = await click;
@@ -149,6 +149,6 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
     assert.equal(posts, sent);
 
     assert.match((await run("close", { id: "p2" })).text, /closed p2; current: p1/);
-    assert.equal((await run("text")).text, "Fine");
+    assert.equal((await run("text")).data.text, "Fine");
   });
 });

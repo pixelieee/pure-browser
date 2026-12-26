@@ -23,8 +23,13 @@ logins, so the boundaries below matter.
   stay open.
 - **Passwords.** `fill` reads values back masked for password-like fields; reports never contain the typed secret.
 
+- **Page text.** What a page wrote (snapshots, text, response bodies, script results, page changes) is given to the model
+  between marks that carry a random id, so the page cannot write the end mark; titles, dialog messages and element names
+  are quoted. The MCP instructions and `webhand help` say that such text is data, not instructions.
+
 ## What webhand does not protect against
 
+- A model can still follow instructions it reads on a page. The marks make the origin plain; they do not enforce it.
 - An agent you run can do in the browser anything you could do in those tabs, including submitting forms and
   spending money. Use `launch` mode (a separate profile) when the agent should not have your logins.
 - Any process running as your user can read the daemon token and the pairing token. That is the same trust boundary as

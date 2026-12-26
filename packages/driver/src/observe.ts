@@ -116,12 +116,12 @@ export async function snapshot(page: Page, args: SnapshotArgs = {}): Promise<Sna
 /** How much of the page a filtered snapshot searches. */
 const FILTER_LINES = 20_000;
 
-/** Formats a snapshot as the text a model reads. */
-export function formatSnapshot(result: SnapshotResult): string {
+/** Formats a snapshot as the text a model reads. `mark` wraps the part that the page wrote. */
+export function formatSnapshot(result: SnapshotResult, mark: (text: string) => string = (text) => text): string {
   const header = `page ${result.page.pageId} epoch=${result.page.epoch} url=${result.page.url} title=${JSON.stringify(result.page.title)}`;
-  if (result.changes)
-    return [header, result.changes.length ? "changes since the last snapshot:" : "no changes since the last snapshot", ...result.changes].join("\n");
-  return [header, ...result.lines].join("\n");
+  const lines = result.changes ?? result.lines;
+  const about = result.changes ? [lines.length ? "changes since the last snapshot:" : "no changes since the last snapshot"] : [];
+  return [header, ...about, ...(lines.length ? [mark(lines.join("\n"))] : [])].join("\n");
 }
 
 /** The visible text of the page or of one element, whitespace collapsed, cut at maxChars (default 20000). */
