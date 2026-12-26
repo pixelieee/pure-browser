@@ -125,7 +125,9 @@ waits for every image, which an agent does not need.
 Since Chrome 136 the default profile ignores `--remote-debugging-port`, so the extension is the way into the
 user's daily browser. It opens agent tabs in a named tab group, attaches `chrome.debugger` only to those tabs and
 the popups they open, and detaches from all of them when the host goes away. The host accepts only sockets whose
-`Origin` is the webhand extension.
+`Origin` is the webhand extension, and both ends prove that they hold the pairing token that `webhand extension` put in
+the extension's folder (`proofText` in `protocol`; see SECURITY.md). Chrome's `openerTabId` is the tab in front, not the
+tab whose page opened a popup, so the relay goes by the page's DevTools events instead.
 
 ## Future paths, kept open on purpose
 

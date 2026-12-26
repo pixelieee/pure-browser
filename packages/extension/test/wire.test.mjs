@@ -9,6 +9,7 @@ test("wire constants match @webhand/protocol", () => {
   assert.equal(copy.WIRE_PROTOCOL, protocol.WIRE_PROTOCOL);
   assert.deepEqual([...copy.EXTENSION_PORTS], [...protocol.EXTENSION_PORTS]);
   assert.equal(copy.EXTENSION_PATH, protocol.EXTENSION_PATH);
+  assert.equal(copy.proofText("host", 1, "a", "b"), protocol.proofText("host", 1, "a", "b"));
 });
 
 test("the service worker imports nothing but its own files", () => {

@@ -4,5 +4,5 @@ export { ERRORS, isErrorCode } from "./errors.js";
 export type { ErrorCode, ErrorInfo, ErrorSpec } from "./errors.js";
 export { noEffects } from "./report.js";
 export type { ActionReport, Effects, PageState, RequestEffect } from "./report.js";
-export { EXTENSION_PATH, EXTENSION_PORTS, WIRE_PROTOCOL } from "./wire.js";
-export type { ExtensionEvent, ExtensionReply, ExtensionTab, HelloMessage, HostRequest, WelcomeMessage } from "./wire.js";
+export { EXTENSION_PATH, EXTENSION_PORTS, WIRE_PROTOCOL, proofText } from "./wire.js";
+export type { ExtensionEvent, ExtensionReply, ExtensionTab, HelloMessage, HostRequest, ProofMessage, WelcomeMessage } from "./wire.js";

@@ -1,9 +1,21 @@
 // ExtensionTransport: the Transport over the webhand extension, which relays chrome.debugger inside the user's own
 // Chrome. The host listens on a loopback port; the extension connects out to it. Only a socket whose Origin is the
-// webhand extension is accepted, so a web page cannot pose as the extension. Root sessions are named "tab-<tabId>";
-// child sessions (out-of-process iframes) keep their DevTools session ids.
+// webhand extension is accepted, so a web page cannot pose as the extension, and then both ends prove that they hold
+// the pairing token, since any other program on the machine can listen on the port or make up an Origin. Root sessions
+// are named "tab-<tabId>"; child sessions (out-of-process iframes) keep their DevTools session ids.
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { AddressInfo } from "node:net";
-import { EXTENSION_PATH, EXTENSION_PORTS, type ExtensionEvent, type ExtensionReply, type HelloMessage, WIRE_PROTOCOL } from "@webhand/protocol";
+import {
+  EXTENSION_PATH,
+  EXTENSION_PORTS,
+  type ExtensionEvent,
+  type ExtensionReply,
+  type HelloMessage,
+  type ProofMessage,
+  WIRE_PROTOCOL,
+  type WelcomeMessage,
+  proofText,
+} from "@webhand/protocol";
 import { type WebSocket, WebSocketServer } from "ws";
 import { WebhandError } from "../errors.js";
 import { CALL_MS, type CdpEvent, type OpenedTarget, type PageTarget, type Settlers, type Transport, TransportError, limited } from "./transport.js";
@@ -196,6 +208,8 @@ export class ExtensionTransport implements Transport {
 
 /** Options for listenForExtension. */
 export interface ListenOptions {
+  /** The pairing token, also in the extension's folder. Only an extension that holds it is accepted, and the other way round. */
+  token: string;
   /** Ports to try, in order. Default EXTENSION_PORTS. */
   ports?: readonly number[];
   /** Accepted extension ids. Default [EXTENSION_ID] plus WEBHAND_EXTENSION_ID when set. */
@@ -212,8 +226,22 @@ export interface ExtensionListener {
   close(): Promise<void>;
 }
 
+const parse = <T>(data: unknown): Partial<T> => {
+  try {
+    return (JSON.parse(String(data)) ?? {}) as Partial<T>;
+  } catch {
+    return {};
+  }
+};
+
 /** Starts listening for the extension on the first free loopback port of the list. */
-export async function listenForExtension(options: ListenOptions = {}): Promise<ExtensionListener> {
+export async function listenForExtension(options: ListenOptions): Promise<ExtensionListener> {
+  const prove = (...what: Parameters<typeof proofText>) =>
+    createHmac("sha256", options.token)
+      .update(proofText(...what))
+      .digest();
+  /** Why the last extension that came was turned away, for the error when none is accepted. */
+  let turnedAway = "";
   const ids = options.extensionIds ?? [EXTENSION_ID, ...(process.env.WEBHAND_EXTENSION_ID ? [process.env.WEBHAND_EXTENSION_ID] : [])];
   const origins = new Set(ids.map((id) => `chrome-extension://${id}`));
   const waiting: ((transport: ExtensionTransport) => void)[] = [];
@@ -237,28 +265,36 @@ export async function listenForExtension(options: ListenOptions = {}): Promise<E
       server.close();
       continue;
     }
+    const address = server.address() as AddressInfo;
     server.on("connection", (socket) => {
+      socket.on("error", () => socket.terminate());
+      const reject = (reason: string) => {
+        turnedAway = reason;
+        const rejected: WelcomeMessage = { type: "rejected", reason };
+        socket.send(JSON.stringify(rejected));
+        socket.close(1008, "rejected");
+      };
       socket.once("message", (data) => {
-        let hello: HelloMessage;
-        try {
-          hello = JSON.parse(String(data)) as HelloMessage;
-        } catch {
-          socket.close(1008, "bad hello");
-          return;
-        }
-        if (hello.type !== "hello" || hello.protocol !== WIRE_PROTOCOL) {
-          socket.send(JSON.stringify({ type: "rejected", reason: `this host speaks protocol ${WIRE_PROTOCOL}` }));
-          socket.close(1008, "protocol mismatch");
-          return;
-        }
-        socket.send(JSON.stringify({ type: "welcome", token: "" }));
-        const transport = new ExtensionTransport(socket, hello, undefined, options.callMs);
-        const waiter = waiting.shift();
-        if (waiter) waiter(transport);
-        else ready.push(transport);
+        const hello = parse<HelloMessage>(data);
+        if (hello.type !== "hello" || hello.protocol !== WIRE_PROTOCOL || typeof hello.nonce !== "string")
+          return reject(`it speaks protocol ${String(hello.protocol)}, this webhand speaks ${WIRE_PROTOCOL}`);
+        const theirs = hello.nonce;
+        const ours = randomBytes(16).toString("hex");
+        const welcome: WelcomeMessage = { type: "welcome", nonce: ours, proof: prove("host", address.port, theirs, ours).toString("hex") };
+        // An extension with another token hangs up here without a word: to it, this host is the impostor.
+        turnedAway = "it is paired with another webhand home, or with an older pairing";
+        socket.send(JSON.stringify(welcome));
+        socket.once("message", (answer) => {
+          const given = Buffer.from(String(parse<ProofMessage>(answer).proof), "hex");
+          const expected = prove("extension", address.port, theirs, ours);
+          if (given.length !== expected.length || !timingSafeEqual(given, expected)) return reject("it does not hold the pairing token");
+          const transport = new ExtensionTransport(socket, hello as HelloMessage, undefined, options.callMs);
+          const waiter = waiting.shift();
+          if (waiter) waiter(transport);
+          else ready.push(transport);
+        });
       });
     });
-    const address = server.address() as AddressInfo;
     return {
       port: address.port,
       next: (timeoutMs) =>
@@ -270,7 +306,9 @@ export async function listenForExtension(options: ListenOptions = {}): Promise<E
             reject(
               new WebhandError(
                 "NOT_CONNECTED",
-                `The webhand extension did not connect within ${timeoutMs} ms. Install it (webhand extension path) and keep Chrome open.`,
+                turnedAway
+                  ? `A webhand extension came but was not accepted: ${turnedAway}. Run \`webhand extension\`, then load the folder it prints in chrome://extensions, or press Reload there.`
+                  : `The webhand extension did not connect within ${timeoutMs} ms. Run \`webhand extension\`, load the folder it prints in chrome://extensions, and keep Chrome open.`,
               ),
             );
           }, timeoutMs);

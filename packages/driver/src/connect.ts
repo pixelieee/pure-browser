@@ -12,7 +12,8 @@ import { CALL_MS } from "./transport/transport.js";
 export type BrowserTarget = { callMs?: number } & (
   | ({ kind: "launch" } & LaunchOptions)
   | { kind: "cdp"; url: string }
-  | { kind: "extension"; timeoutMs?: number; ports?: readonly number[] }
+  /** `token` reads the pairing token; it is asked at every connection, so that pairing needs no restart. */
+  | { kind: "extension"; token?: () => Promise<string | undefined>; timeoutMs?: number; ports?: readonly number[] }
 );
 
 /** A connected browser and what to do to let it go. */
@@ -73,7 +74,14 @@ export async function connect(target: BrowserTarget, group = "webhand", refs = n
     const browser = Browser.open(transport, group, refs);
     return { browser, describe: `DevTools endpoint ${target.url}`, close: () => browser.close() };
   }
+  const token = await target.token?.();
+  if (!token)
+    throw new WebhandError(
+      "NOT_CONNECTED",
+      "The webhand extension is not paired. Run `webhand extension` and load the folder it prints in chrome://extensions (Developer mode, Load unpacked).",
+    );
   const listener = await listenForExtension({
+    token,
     ...(target.ports ? { ports: target.ports } : {}),
     ...(target.callMs === undefined ? {} : { callMs: target.callMs }),
   });

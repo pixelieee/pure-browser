@@ -9,19 +9,28 @@ logins, so the boundaries below matter.
   `~/.webhand/daemon-<session>.json` (written with mode 0600). Requests carrying an `Origin` header (any web page)
   or a `Host` other than the loopback address are refused before the token is checked, which blocks cross-site
   requests and DNS rebinding.
-- **Extension host.** Listens on `127.0.0.1:47290-47297` and accepts a WebSocket only when its `Origin` is
-  `chrome-extension://<webhand id>`. Web pages cannot set that origin.
-- **Extension.** Attaches `chrome.debugger` only to tabs the host opened (shown in a tab group) and to popups
-  those tabs open. It never attaches to the user's other tabs. When the host disconnects it detaches from every
-  tab. Chrome shows its "being debugged" bar on attached tabs.
+- **Pairing.** `webhand extension` writes a copy of the extension to `~/.webhand/extension` with a random token in
+  `pairing.json` (written with mode 0600), and Chrome loads that copy. Any program on the machine can listen on the
+  extension's ports or connect to them, so both ends prove that they hold the token (HMAC over two nonces and the port)
+  before anything else is said. The token itself is never sent. A copy of the extension without a token connects to
+  nobody.
+- **Extension host.** Listens on one of `127.0.0.1:47290-47297` and accepts a WebSocket only when its `Origin` is
+  `chrome-extension://<webhand id>`, which web pages cannot set, and the proof holds.
+- **Extension.** Refuses to attach to, detach from or close any tab but those it opened for the host (shown in a tab
+  group) and the tabs that the page of an attached tab opens. For the latter it relies on that page's own DevTools
+  events and takes the tab that Chrome creates right after: one per request, within a second. Pressing Cancel on Chrome's
+  debugging bar takes a tab back for good. When the host disconnects the extension detaches from every tab; the tabs
+  stay open.
 - **Passwords.** `fill` reads values back masked for password-like fields; reports never contain the typed secret.
 
 ## What webhand does not protect against
 
 - An agent you run can do in the browser anything you could do in those tabs, including submitting forms and
   spending money. Use `launch` mode (a separate profile) when the agent should not have your logins.
-- Any process running as your user can read the daemon token. That is the same trust boundary as your browser
-  profile on disk.
+- Any process running as your user can read the daemon token and the pairing token. That is the same trust boundary as
+  your browser profile on disk.
+- The extension limits the host to its tabs, not to a set of DevTools commands: it forwards any command for those tabs.
+- If another page opens a tab in the same instant as an agent's page, the extension can take the one for the other.
 
 ## Reporting
 

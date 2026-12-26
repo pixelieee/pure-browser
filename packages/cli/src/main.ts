@@ -2,13 +2,13 @@
 // The webhand command. `webhand <command> [args]` runs a command on the session daemon (started on demand);
 // `webhand daemon` runs the daemon in the foreground; `webhand mcp` serves MCP on stdio.
 import { createWriteStream, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { WebhandError, parseBrowserTarget, toErrorInfo } from "@webhand/driver";
 import { parseArgv, usage } from "./args.js";
 import { type ClientOptions, ensureDaemon, runRemote, stopDaemon } from "./client.js";
 import { COMMANDS, errorText, findCommand } from "./commands.js";
 import { runDaemon } from "./daemon.js";
 import { serveMcp } from "./mcp.js";
+import { installExtension, pairingToken } from "./pairing.js";
 import { checkSessionName, webhandHome } from "./paths.js";
 
 /** Exit codes. */
@@ -56,7 +56,7 @@ function help(): string {
     "  help <command>   details of one command",
     "  mcp              serve the commands as MCP tools on stdio",
     "  stop             stop the session daemon and its pages",
-    "  extension        print the folder to load as an unpacked extension (to use your own Chrome)",
+    "  extension        write the paired extension and print its folder, to load unpacked in your own Chrome",
     "",
     "A typical loop: open <url> -> snapshot -> click e3 / fill e5 <text> -> read the report -> snapshot --diff.",
     "On a big page, snapshot --find <text> or --interactive shows just what you are looking for.",
@@ -114,11 +114,12 @@ async function main(argv: string[]): Promise<number> {
       const nonce = valueAfter(words, "--nonce");
       const log = valueAfter(words, "--log");
       if (log) redirectOutput(log);
+      const target = parseBrowserTarget(client.browser);
       const daemon = await runDaemon({
         home: client.home,
         session: client.session,
         browserText: client.browser,
-        target: parseBrowserTarget(client.browser),
+        target: target.kind === "extension" ? { ...target, token: () => pairingToken(client.home) } : target,
         ...(nonce ? { nonce } : {}),
       });
       const stop = () => void daemon.stop();
@@ -150,7 +151,8 @@ async function main(argv: string[]): Promise<number> {
       return EXIT.ok;
     }
     case "extension":
-      process.stdout.write(`${fileURLToPath(new URL("../../extension/", import.meta.url))}\n`);
+      process.stdout.write(`${await installExtension(client.home)}\n`);
+      process.stderr.write("Load this folder in chrome://extensions (Developer mode, Load unpacked). After an update, press Reload there.\n");
       return EXIT.ok;
     default: {
       const command = findCommand(name);

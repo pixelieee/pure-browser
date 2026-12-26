@@ -15,3 +15,4 @@
   page whose script never ends used to hang the caller for ever. A call that ran out of time is `TIMEOUT`: `not_applied`
   before the first input, `unknown` after it. No call is sent again.
 - `Page.exclusive` takes an `AbortSignal`. A command cancelled before its first input ends with `CANCELLED`.
+- `listenForExtension` takes the pairing `token` and accepts only an extension that proves it holds it.

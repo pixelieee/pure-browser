@@ -13,3 +13,5 @@
 - An MCP cancellation (`notifications/cancelled`) stops the command, as does ending the CLI while it runs. A command that
   had sent no input changes nothing. When input had gone in, the next answer of the session carries the report of the
   cancelled command.
+- `webhand extension` writes a copy of the extension to `~/.webhand/extension`, paired with this webhand, and prints that
+  folder. Load it in place of the folder in the repository.

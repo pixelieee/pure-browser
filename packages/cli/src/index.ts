@@ -17,3 +17,4 @@ export { formatEffects, formatError, formatPage, formatReport } from "./format.j
 export { serveMcp } from "./mcp.js";
 export { type DaemonState, checkSessionName, sessionFiles, webhandHome } from "./paths.js";
 export { Session, type Waits } from "./session.js";
+export { extensionFolder, installExtension, pairingToken } from "./pairing.js";

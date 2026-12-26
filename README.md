@@ -54,8 +54,10 @@ node packages/cli/dist/main.js click e1
 
 Put `packages/cli/dist/main.js` on your PATH as `webhand` (for example `npm link -w @webhand/cli`).
 
-To drive your own Chrome: load `packages/extension` as an unpacked extension (`chrome://extensions`, Developer
-mode, Load unpacked), then use `--browser extension` (or `WEBHAND_BROWSER=extension`).
+To drive your own Chrome: run `webhand extension` and load the folder it prints as an unpacked extension
+(`chrome://extensions`, Developer mode, Load unpacked), then use `--browser extension` (or `WEBHAND_BROWSER=extension`).
+That copy is paired with your webhand; the one in `packages/extension` connects to nobody. After an update, run the
+command again and press Reload in `chrome://extensions`.
 
 For MCP clients:
 
