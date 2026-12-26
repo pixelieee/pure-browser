@@ -171,7 +171,12 @@ async function stopDaemon(env: NodeJS.ProcessEnv, home: string, session: string)
   if (typeof recorded !== "number" || !alive(recorded)) return;
   if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(recorded), "/T", "/F"], { stdio: "ignore" });
   else process.kill(recorded, "SIGKILL");
+  // A killed process still counts as running until the system has reaped it, which takes a moment on a busy machine.
+  for (let waited = 0; alive(recorded) && waited < KILLED_MS; waited += 20) await delay(20);
 }
+
+/** The longest wait for a killed daemon to be gone. */
+const KILLED_MS = 5000;
 
 function killTree(pid: number): void {
   if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
