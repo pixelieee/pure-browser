@@ -9,7 +9,7 @@ import type { CdpEvent } from "./transport/transport.js";
 export interface NetworkEntry {
   /** Increasing per log; compare with mark(). */
   seq: number;
-  /** "<sessionId>:<requestId>", unique across sessions. */
+  /** "<sessionId>:<requestId>", unique across sessions; a redirected write adds "#<seq>", as its id lives on in the next request. */
   key: string;
   sessionId: string;
   requestId: string;
@@ -82,9 +82,18 @@ export class NetworkLog {
         const request = params.request as { method: string; url: string };
         const existing = this.entries.get(key);
         if (existing && params.redirectResponse) {
-          existing.url = request.url;
-          existing.method = request.method;
-          break;
+          if (!isWrite(existing)) {
+            existing.url = request.url;
+            existing.method = request.method;
+            break;
+          }
+          // A write keeps its own entry, answered by the redirect: after "POST -> 303 -> GET" the browser reuses the
+          // request id for the GET, and folding the two into one would hide that the page wrote anything.
+          existing.state = "finished";
+          existing.status = Number((params.redirectResponse as { status?: number }).status);
+          existing.key = `${key}#${existing.seq}`;
+          this.entries.delete(key);
+          this.entries.set(existing.key, existing);
         }
         if (request.url.startsWith("data:") || request.url.startsWith("blob:")) return;
         const type = String(params.type ?? "Other");
@@ -157,9 +166,9 @@ export class NetworkLog {
     return picked.slice(-(options.limit ?? 50));
   }
 
-  /** The entry for a request id (the same id appears in effects and lists). */
+  /** The newest entry for a request id (the same id appears in effects and lists). After a redirected write that is the page it led to. */
   find(requestId: string): NetworkEntry | undefined {
-    return [...this.entries.values()].find((entry) => entry.requestId === requestId);
+    return [...this.entries.values()].findLast((entry) => entry.requestId === requestId);
   }
 
   /** Forgets pending requests of a session that went away, so they do not keep the page busy. */

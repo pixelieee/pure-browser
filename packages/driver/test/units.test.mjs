@@ -139,15 +139,47 @@ describe("NetworkLog", () => {
     );
   });
 
-  test("a redirect keeps one entry with the final URL", () => {
+  const redirected = (method, url, status) => ({
+    sessionId: "s",
+    method: "Network.requestWillBeSent",
+    params: { requestId: "1", request: { method, url }, type: "Document", redirectResponse: { status } },
+  });
+
+  test("a redirected read keeps one entry with the final URL", () => {
     const log = new NetworkLog();
-    log.observe(sent("s", "1", "POST", "https://a.test/login", "Document"));
-    log.observe({
-      ...sent("s", "1", "GET", "https://a.test/home", "Document"),
-      params: { requestId: "1", request: { method: "GET", url: "https://a.test/home" }, redirectResponse: {} },
-    });
+    log.observe(sent("s", "1", "GET", "https://a.test/", "Document"));
+    log.observe(redirected("GET", "https://a.test/home", 302));
     assert.equal(log.list().length, 1);
     assert.equal(log.list()[0].url, "https://a.test/home");
+  });
+
+  test("a write that is redirected to a page is still a write, answered by the redirect", () => {
+    const log = new NetworkLog();
+    log.observe(sent("s", "1", "POST", "https://a.test/orders", "Document"));
+    log.observe(redirected("GET", "https://a.test/orders/1", 303));
+    log.observe({ sessionId: "s", method: "Network.responseReceived", params: { requestId: "1", response: { status: 200 } } });
+    log.observe({ sessionId: "s", method: "Network.loadingFinished", params: { requestId: "1" } });
+    assert.deepEqual(
+      log.since(0).map(({ method, url, status, state }) => [method, url, status, state]),
+      [
+        ["POST", "https://a.test/orders", 303, "finished"],
+        ["GET", "https://a.test/orders/1", 200, "finished"],
+      ],
+    );
+    assert.equal(log.find("1").url, "https://a.test/orders/1");
+  });
+
+  test("a write repeated by a 307 is two writes, and the second is pending until answered", () => {
+    const log = new NetworkLog();
+    log.observe(sent("s", "1", "POST", "https://a.test/old", "Fetch"));
+    log.observe(redirected("POST", "https://a.test/new", 307));
+    assert.deepEqual(
+      log.since(0).map(({ url, state }) => [url, state]),
+      [
+        ["https://a.test/old", "finished"],
+        ["https://a.test/new", "pending"],
+      ],
+    );
   });
 
   test("the same request id in two sessions is two requests", () => {

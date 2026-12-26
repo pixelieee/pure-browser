@@ -77,6 +77,7 @@ already have the order.
 before dispatch and reports what started after the mark:
 
 - `writes`: requests other than GET/HEAD/OPTIONS, with final status or failure. Form POST navigations count.
+  A redirected write is reported with the redirect as its answer (`POST /orders -> 303`), apart from the page it leads to.
   Beacons (`navigator.sendBeacon`, `<a ping>`) are marked `beacon` and printed as `beacon:` lines without advice:
   on real sites they are analytics fired by the page itself, and an agent must not take one for its own write.
 - `navigation`: `new_document` (refs are now stale) or `same_document` (pushState, hash).
