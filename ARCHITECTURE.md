@@ -56,8 +56,8 @@ agent ──shell──▶ webhand click e12 ──HTTP+token──▶ daemon (o
    so they work beside a stuck page.
    A caller cancels a command by closing its request: an MCP `notifications/cancelled`, or a CLI that is stopped. A
    command that has sent no input yet ends at once and changes nothing. Input that has begun is completed, so that no
-   button stays down, and the waiting after it ends. Nobody reads that answer, so the next answer of the session carries
-   its report.
+   button stays down, and the waiting after it is cut to half a second. Nobody reads that answer, so the next answer of
+   the session carries its report.
 3. **Driver** runs actions through `act()`, which decides the outcome (below).
 4. **Transport** carries DevTools commands and events. Everything above it is written once for both adapters. Every
    call has a time limit (`CALL_MS`, 15 s; 25 s for a navigation or a script) and is sent once.

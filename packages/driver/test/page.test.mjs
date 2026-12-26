@@ -91,7 +91,32 @@ describe("Page", () => {
       late.signal,
     );
     assert.deepEqual(sent.slice(1, 3), ["down", "up"]);
-    assert.equal(report.settled, false);
+    assert.ok(report.ms < 10_000);
+
+    // A write that shows up just after the cancellation is in the report.
+    const midway = new AbortController();
+    const writing = page.exclusive(
+      () =>
+        act(
+          page,
+          click(
+            async () => undefined,
+            () => midway.abort(),
+          ),
+          { settleMs: 60_000 },
+        ),
+      midway.signal,
+    );
+    midway.signal.addEventListener("abort", () =>
+      setImmediate(() =>
+        transport.emit("S", "Network.requestWillBeSent", {
+          requestId: "1",
+          type: "Fetch",
+          request: { method: "POST", url: "https://a.test/api" },
+        }),
+      ),
+    );
+    assert.equal((await writing).effects.writes.length, 1);
     // The next command is not affected.
     await page.exclusive(() => page.send("S", "next"));
   });

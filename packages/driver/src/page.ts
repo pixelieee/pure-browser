@@ -45,6 +45,8 @@ const NAVIGATE_MS = 25_000;
 const SCRIPT_MS = 25_000;
 /** The title is a courtesy in every report; a page that is stuck must not hold the report for it. */
 const TITLE_MS = 2000;
+/** How long a cancelled command that has sent input still listens for what the input caused. */
+const AFTER_CANCEL_MS = 500;
 
 const BRACKET_CODE = /^\[([A-Z_]+)\]\s*/;
 /** The longest wait for the script that a dialog held. */
@@ -156,7 +158,7 @@ export class Page {
 
   /**
    * Marks that the running command is about to send input; throws CANCELLED when it was cancelled. From here on a
-   * cancellation only ends the waiting: input that has begun is completed, so that no key or button stays down.
+   * cancellation only shortens the waiting: input that has begun is completed, so that no key or button stays down.
    */
   commit(): void {
     this.checkCancelled();
@@ -430,7 +432,12 @@ export class Page {
       let quietTimer: NodeJS.Timeout | undefined;
       let recheck: NodeJS.Timeout | undefined;
       const signal = this.signal;
-      const onAbort = () => finish(false);
+      // Input has gone in: listen a moment longer, or the report misses a write that is on its way.
+      const onAbort = () => {
+        if (!this.committed) return finish(false);
+        clearTimeout(budget);
+        budget = setTimeout(() => finish(false), Math.min(budgetMs, AFTER_CANCEL_MS));
+      };
       const finish = (value: boolean) => {
         signal?.removeEventListener("abort", onAbort);
         clearTimeout(quietTimer);
@@ -448,7 +455,7 @@ export class Page {
         quietTimer = busy ? undefined : setTimeout(() => finish(true), quietMs);
         recheck = busy ? setTimeout(check, 250) : undefined;
       };
-      const budget = setTimeout(() => finish(false), budgetMs);
+      let budget = setTimeout(() => finish(false), budgetMs);
       const unsubscribeNetwork = this.network.onChange(check);
       this.waiters.add(check);
       signal?.addEventListener("abort", onAbort);
