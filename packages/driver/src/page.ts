@@ -45,6 +45,8 @@ const NAVIGATE_MS = 25_000;
 const SCRIPT_MS = 25_000;
 /** The title is a courtesy in every report; a page that is stuck must not hold the report for it. */
 const TITLE_MS = 2000;
+/** How long after the page asked for a popup to wait for it: Chrome may need longer to create it than a page is quiet. */
+const POPUP_MS = 2000;
 /** How long a cancelled command that has sent input still listens for what the input caused. */
 const AFTER_CANCEL_MS = 500;
 
@@ -76,6 +78,8 @@ export class Page {
   /** The running command's cancellation, and whether it has begun to send input. */
   private signal: AbortSignal | undefined;
   private committed = false;
+  /** Until when to wait for each popup that the page has asked for and that is not here yet. */
+  private popups: number[] = [];
 
   private constructor(
     readonly id: string,
@@ -203,6 +207,7 @@ export class Page {
   /** Records a page this page opened, for the effects of the running action. */
   recordOpened(page: Page): void {
     this.openedLog.push({ seq: ++this.openedSeq, page });
+    this.popups.shift();
     this.notify();
   }
 
@@ -423,7 +428,7 @@ export class Page {
   }
 
   /**
-   * Waits until the page is quiet: main document parsed (DOMContentLoaded) and no busy request for `quietMs`, or until `budgetMs`
+   * Waits until the page is quiet: main document parsed (DOMContentLoaded), and no busy request and no popup on its way for `quietMs`, or until `budgetMs`
    * passes or the command is cancelled. Resolves true when quiet was reached. Driven by page and network events, plus a recheck while busy: a
    * request stops counting when it grows old, and no event says so.
    */
@@ -449,7 +454,7 @@ export class Page {
       };
       const check = () => {
         if (this.closedReason || this.dialogState) return finish(true);
-        const busy = (this.loading && !this.domReady) || this.network.busy().length > 0;
+        const busy = (this.loading && !this.domReady) || this.network.busy().length > 0 || this.popups.some((until) => until > Date.now());
         clearTimeout(quietTimer);
         clearTimeout(recheck);
         quietTimer = busy ? undefined : setTimeout(() => finish(true), quietMs);
@@ -528,6 +533,10 @@ export class Page {
         } else if (!root && !frame.parentId) this.refs.dropSession(event.sessionId);
         break;
       }
+      case "Page.windowOpen":
+        // Without a user gesture the popup blocker steps in and nothing follows.
+        if (params.userGesture === true) this.popups.push(Date.now() + POPUP_MS);
+        break;
       case "Page.navigatedWithinDocument":
         if (root && params.frameId === this.mainFrameId) this.url = String(params.url);
         break;

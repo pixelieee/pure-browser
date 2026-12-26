@@ -38,6 +38,25 @@ describe("Page", () => {
     assert.notEqual(page.refs.refFor("CHILD", 5), framed);
   });
 
+  test("a page is not quiet while a popup it asked for is on its way", async (t) => {
+    const transport = fakeTransport();
+    const page = await Page.attach("p1", transport, { targetId: "T", sessionId: "S" });
+    const popup = await Page.attach("p2", transport, { targetId: "T2", sessionId: "S2" });
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    transport.emit("S", "Page.windowOpen", { url: "https://a.test/help", userGesture: true });
+    let done = false;
+    const settling = page.settle(3000).then((quiet) => {
+      done = true;
+      return quiet;
+    });
+    t.mock.timers.tick(1500);
+    await null;
+    assert.equal(done, false);
+    page.recordOpened(popup);
+    t.mock.timers.tick(400);
+    assert.equal(await settling, true);
+  });
+
   test("a cancelled command stops before its input, or completes the input it has begun", async () => {
     const transport = fakeTransport();
     const page = await Page.attach("p1", transport, { targetId: "T", sessionId: "S" });
