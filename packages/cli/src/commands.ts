@@ -5,7 +5,7 @@ import type { ActionReport, ErrorInfo } from "@webhand/protocol";
 import { type Page, WebhandError, actions, observe } from "@webhand/driver";
 import type { Args, Param } from "./args.js";
 import { formatError, formatPage, formatReport } from "./format.js";
-import type { Session } from "./session.js";
+import type { Session, Waits } from "./session.js";
 
 /** What a command returns: text for a model, data for --json, and an optional image. */
 export interface Output {
@@ -19,6 +19,8 @@ export interface Command {
   name: string;
   summary: string;
   params: Param[];
+  /** What it waits for before it runs. Default "page". */
+  waits?: (args: Args) => Waits;
   run(session: Session, args: Args): Promise<Output>;
 }
 
@@ -117,6 +119,7 @@ export const COMMANDS: Command[] = [
       PAGE,
       SETTLE,
     ],
+    waits: (args) => (args.new ? "session" : "page"),
     run: async (session, args) => {
       const browser = await session.browser();
       const page = args.new || browser.list().length === 0 ? await browser.newPage() : browser.page(str(args, "page"));
@@ -383,6 +386,7 @@ export const COMMANDS: Command[] = [
     name: "tabs",
     summary: "List the pages this session opened; * marks the current one.",
     params: [],
+    waits: () => "none",
     run: async (session) => {
       const browser = await session.browser();
       const states = await Promise.all(browser.list().map((page) => page.state()));
@@ -396,6 +400,7 @@ export const COMMANDS: Command[] = [
     name: "tab",
     summary: "Make a page current.",
     params: [{ name: "id", type: "string", positional: true, required: true, description: "Page id." }],
+    waits: () => "session",
     run: async (session, args) => {
       const page = (await session.browser()).select(str(args, "id") as string);
       const state = await page.state();
@@ -406,6 +411,7 @@ export const COMMANDS: Command[] = [
     name: "close",
     summary: "Close a page (default: the current one).",
     params: [{ name: "id", type: "string", positional: true, description: "Page id." }],
+    waits: (args) => (args.id ? "none" : "session"),
     run: async (session, args) => {
       const browser = await session.browser();
       const id = str(args, "id") ?? browser.current;
@@ -420,6 +426,7 @@ export const COMMANDS: Command[] = [
     name: "status",
     summary: "Session, browser connection and pages.",
     params: [],
+    waits: () => "none",
     run: async (session) => {
       const lines = [`session: ${session.name}`, `browser: ${session.describe ?? `not connected yet (${session.target.kind})`}`];
       if (session.connected) {

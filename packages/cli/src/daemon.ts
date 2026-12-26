@@ -97,7 +97,12 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonHandle> {
       try {
         const command = findCommand(String(body.command));
         const args = validate(body.args ?? {}, command.params);
-        const output = await session.run(() => command.run(session, args));
+        const takesPage = command.params.some((param) => param.name === "page");
+        const output = await session.run(
+          (page) => command.run(session, takesPage && page !== undefined ? { ...args, page } : args),
+          command.waits?.(args),
+          args.page as string | undefined,
+        );
         return send(response, 200, { ok: true, output });
       } catch (error) {
         return send(response, 200, { ok: false, error: toErrorInfo(error) });
@@ -111,8 +116,10 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonHandle> {
     stopping = true;
     clearTimeout(idleTimer);
     await session.close().catch(() => undefined);
+    // A request still being served must not keep the daemon: its browser is gone, so it has a moment to answer.
+    const cut = setTimeout(() => server.closeAllConnections(), 1000);
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    server.closeAllConnections();
+    clearTimeout(cut);
     const published = await readFile(files.state, "utf8").catch(() => "");
     if (published.includes(`"pid":${process.pid},`)) await rm(files.state, { force: true });
     resolveStopped();

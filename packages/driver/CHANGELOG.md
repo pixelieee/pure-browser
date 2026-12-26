@@ -11,3 +11,6 @@
   field. They used to report success while the keys went elsewhere.
 - `fill`, `check` and `uncheck` read the field back once the page has settled, and the report carries a `warning` when it
   does not hold what was asked for. A masked field is compared in the page, not by length.
+- Every call to the browser has a time limit, 15 s unless the call says otherwise (25 s for a navigation or a script). A
+  page whose script never ends used to hang the caller for ever. A call that ran out of time is `TIMEOUT`: `not_applied`
+  before the first input, `unknown` after it. No call is sent again.

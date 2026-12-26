@@ -3,7 +3,7 @@
 // and carries the effects observed so far. A command that dispatched and returned is `applied`, even when the page
 // did not settle in time (`settled: false`).
 import type { ActionReport, Effects } from "@webhand/protocol";
-import { WebhandError } from "./errors.js";
+import { WebhandError, describeFailure } from "./errors.js";
 import { isWrite, toRequestEffect } from "./network.js";
 import type { Page } from "./page.js";
 import { TransportError } from "./transport/transport.js";
@@ -115,9 +115,8 @@ function asNotApplied(error: unknown): WebhandError {
     return new WebhandError(error.code, error.message, { outcome: "not_applied", retrySafety: "safe", cause: error });
   }
   if (error instanceof TransportError) {
-    return error.reason === "protocol"
-      ? new WebhandError("CDP_ERROR", error.message, { outcome: "not_applied", retrySafety: "safe", cause: error })
-      : new WebhandError("PAGE_CLOSED", error.message, { outcome: "not_applied", retrySafety: "safe", cause: error });
+    const code = { protocol: "CDP_ERROR", closed: "PAGE_CLOSED", timeout: "TIMEOUT" } as const;
+    return new WebhandError(code[error.reason], describeFailure(error), { outcome: "not_applied", retrySafety: "safe", cause: error });
   }
   return new WebhandError("INTERNAL", error instanceof Error ? error.message : String(error), {
     outcome: "not_applied",
@@ -140,10 +139,16 @@ function afterDispatch(error: unknown, dispatched: boolean, effects: Effects | u
         ? error
         : new WebhandError(error.code, error.message, { outcome: "unknown", retrySafety: "verify_first", cause: error });
   } else if (error instanceof TransportError) {
-    failure =
-      error.reason === "closed"
-        ? new WebhandError("INPUT_LOST", `Input was dispatched, then the connection ended: ${error.message}.`, { cause: error })
-        : new WebhandError("CDP_ERROR", error.message, { outcome: "unknown", retrySafety: "verify_first", cause: error });
+    switch (error.reason) {
+      case "closed":
+        failure = new WebhandError("INPUT_LOST", `Input was dispatched, then the connection ended: ${error.message}.`, { cause: error });
+        break;
+      case "timeout":
+        failure = new WebhandError("TIMEOUT", `Input was dispatched, then ${describeFailure(error)}`, { cause: error });
+        break;
+      case "protocol":
+        failure = new WebhandError("CDP_ERROR", error.message, { outcome: "unknown", retrySafety: "verify_first", cause: error });
+    }
   } else {
     failure = new WebhandError("INTERNAL", error instanceof Error ? error.message : String(error), { cause: error });
   }

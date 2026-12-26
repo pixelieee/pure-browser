@@ -100,6 +100,29 @@ describe("act", () => {
     );
   });
 
+  test("a browser that stops answering is a timeout: not_applied before input, unknown after it", async () => {
+    const silent = () => Promise.reject(new TransportError("timeout", "the browser did not answer X within 15 s"));
+    const check = (outcome, retrySafety) => (error) => {
+      assert.equal(error.code, "TIMEOUT");
+      assert.equal(error.outcome, outcome);
+      assert.equal(error.retrySafety, retrySafety);
+    };
+    await rejects(act(fakePage(), { prepare: silent, dispatch: async () => undefined }), check("not_applied", "safe"));
+    const page = fakePage();
+    let dispatches = 0;
+    const dispatch = async (_, mark) => {
+      dispatches++;
+      mark();
+      write(page, "1");
+      await silent();
+    };
+    await rejects(act(page, { prepare: async () => 0, dispatch }), (error) => {
+      check("unknown", "verify_first")(error);
+      assert.equal(error.effects.writes.length, 1);
+    });
+    assert.equal(dispatches, 1);
+  });
+
   test("a failure in dispatch before the mark is still not_applied", async () => {
     await rejects(
       act(fakePage(), {

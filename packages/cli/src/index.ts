@@ -16,4 +16,4 @@ export { type DaemonHandle, type DaemonOptions, runDaemon } from "./daemon.js";
 export { formatEffects, formatError, formatPage, formatReport } from "./format.js";
 export { serveMcp } from "./mcp.js";
 export { type DaemonState, checkSessionName, sessionFiles, webhandHome } from "./paths.js";
-export { Session } from "./session.js";
+export { Session, type Waits } from "./session.js";

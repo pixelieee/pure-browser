@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { EXTENSION_PATH, EXTENSION_PORTS, type ExtensionEvent, type ExtensionReply, type HelloMessage, WIRE_PROTOCOL } from "@webhand/protocol";
 import { type WebSocket, WebSocketServer } from "ws";
 import { WebhandError } from "../errors.js";
-import { type CdpEvent, type OpenedTarget, type PageTarget, type Transport, TransportError } from "./transport.js";
+import { CALL_MS, type CdpEvent, type OpenedTarget, type PageTarget, type Settlers, type Transport, TransportError, limited } from "./transport.js";
 
 /** The id Chrome derives from the key in the extension's manifest. */
 export const EXTENSION_ID = "ficmkpkneeocfkhhjphepkpdlpjailko";
@@ -17,9 +17,7 @@ interface Route {
   cdpSessionId?: string;
 }
 
-interface Pending {
-  resolve(value: unknown): void;
-  reject(error: Error): void;
+interface Pending extends Settlers {
   tabId: number | undefined;
   sessionId: string | undefined;
 }
@@ -47,6 +45,8 @@ export class ExtensionTransport implements Transport {
     /** What the extension said about itself. */
     readonly hello: HelloMessage,
     private readonly onClose: () => void = () => undefined,
+    /** The limit of a call that names none. */
+    private readonly callMs = CALL_MS,
   ) {
     socket.on("message", (data) => this.onMessage(String(data)));
     socket.on("close", () => this.shutdown("the extension disconnected"));
@@ -69,14 +69,13 @@ export class ExtensionTransport implements Transport {
     await this.request("tab.close", { tabId: tabOf(targetId) });
   }
 
-  send<T = unknown>(sessionId: string, method: string, params: Record<string, unknown> = {}): Promise<T> {
+  send<T = unknown>(sessionId: string, method: string, params: Record<string, unknown> = {}, timeoutMs = this.callMs): Promise<T> {
     const route = this.routes.get(sessionId);
     if (!route) return Promise.reject(new TransportError("closed", `session ${sessionId} is not attached`));
     return this.request(
       "cdp",
       { tabId: route.tabId, ...(route.cdpSessionId ? { sessionId: route.cdpSessionId } : {}), method, params },
-      route.tabId,
-      sessionId,
+      { tabId: route.tabId, sessionId, timeoutMs },
     ) as Promise<T>;
   }
 
@@ -104,11 +103,16 @@ export class ExtensionTransport implements Transport {
     this.shutdown("the extension connection was closed by webhand");
   }
 
-  private request(method: string, params: Record<string, unknown>, tabId?: number, sessionId?: string): Promise<unknown> {
+  private request(
+    method: string,
+    params: Record<string, unknown>,
+    { tabId, sessionId, timeoutMs = this.callMs }: { tabId?: number; sessionId?: string; timeoutMs?: number } = {},
+  ): Promise<unknown> {
     if (this.closed) return Promise.reject(new TransportError("closed", "the extension is not connected"));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, tabId, sessionId });
+      const what = method === "cdp" ? String(params.method) : method;
+      this.pending.set(id, { ...limited({ resolve, reject }, what, timeoutMs, () => this.pending.delete(id)), tabId, sessionId });
       this.socket.send(JSON.stringify({ id, method, params }));
     });
   }
@@ -196,6 +200,8 @@ export interface ListenOptions {
   ports?: readonly number[];
   /** Accepted extension ids. Default [EXTENSION_ID] plus WEBHAND_EXTENSION_ID when set. */
   extensionIds?: string[];
+  /** The limit of each call to the browser. Default CALL_MS. */
+  callMs?: number;
 }
 
 /** A listening host. `connection` resolves with the first extension that connects. */
@@ -246,7 +252,7 @@ export async function listenForExtension(options: ListenOptions = {}): Promise<E
           return;
         }
         socket.send(JSON.stringify({ type: "welcome", token: "" }));
-        const transport = new ExtensionTransport(socket, hello);
+        const transport = new ExtensionTransport(socket, hello, undefined, options.callMs);
         const waiter = waiting.shift();
         if (waiter) waiter(transport);
         else ready.push(transport);

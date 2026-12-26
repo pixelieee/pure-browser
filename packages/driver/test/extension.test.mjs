@@ -80,6 +80,22 @@ describe("ExtensionTransport", () => {
     }
   });
 
+  test("a call the extension never answers times out", async () => {
+    const listener = await listenForExtension({ ports: [PORT], callMs: 50 });
+    try {
+      const connecting = listener.next(2000);
+      const { socket } = await fakeExtension();
+      const transport = await connecting;
+      const heard = [];
+      socket.on("message", (data) => heard.push(JSON.parse(String(data)).method));
+      await assert.rejects(transport.openPage("g"), (error) => error.reason === "timeout" && /tab\.create/.test(error.message));
+      assert.deepEqual(heard, ["tab.create"]);
+      await transport.close();
+    } finally {
+      await listener.close();
+    }
+  });
+
   test("child sessions are routed to their tab, and their events carry their session id", async () => {
     const listener = await listenForExtension({ ports: [PORT] });
     try {

@@ -81,8 +81,11 @@ export async function launchChrome(options: LaunchOptions = {}): Promise<Launche
       pid: child.pid ?? -1,
       userDataDir,
       close: async () => {
-        if (child.exitCode === null) child.kill();
+        if (child.exitCode === null && child.signalCode === null) child.kill();
+        // A Chrome that does not act on a polite signal is killed: closing must not wait for it for ever.
+        const force = setTimeout(() => child.kill("SIGKILL"), 5000);
         await exited;
+        clearTimeout(force);
         if (ownsProfile) await rm(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       },
     };

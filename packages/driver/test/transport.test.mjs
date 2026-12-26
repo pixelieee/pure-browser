@@ -1,7 +1,7 @@
 // CdpTransport over a fake socket: replies, protocol errors, detach and close.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { CdpTransport, TransportError } from "../dist/index.js";
+import { CALL_MS, CdpTransport, TransportError } from "../dist/index.js";
 
 class FakeSocket extends EventTarget {
   sent = [];
@@ -64,6 +64,21 @@ describe("CdpTransport", () => {
     });
     socket.receive({ method: "Target.targetCreated", params: { targetInfo: { targetId: "T3", type: "page", url: "about:blank" } } });
     assert.deepEqual(opened, [{ targetId: "T2", openerTargetId: "T1", url: "https://a.test/help" }]);
+  });
+
+  test("a call without an answer times out, is sent once, and a late answer is ignored", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const socket = new FakeSocket();
+    const transport = new CdpTransport(socket);
+    const slow = transport.send("S1", "Input.dispatchMouseEvent");
+    const slower = transport.send("S1", "Page.navigate", {}, CALL_MS + 5000);
+    t.mock.timers.tick(CALL_MS);
+    await assert.rejects(slow, (error) => error.reason === "timeout" && /Input\.dispatchMouseEvent within 15 s/.test(error.message));
+    socket.receive({ id: 1, result: {} });
+    socket.receive({ id: 2, result: { frameId: "F" } });
+    assert.deepEqual(await slower, { frameId: "F" });
+    t.mock.timers.tick(CALL_MS);
+    assert.equal(socket.sent.length, 2);
   });
 
   test("closing rejects everything pending and refuses new calls", async () => {

@@ -73,7 +73,7 @@ export class Browser {
 
   /** Closes every page this session owns and disconnects. */
   async close(): Promise<void> {
-    for (const page of this.list()) await this.transport.closePage(page.targetId).catch(() => undefined);
+    await Promise.all(this.list().map((page) => this.transport.closePage(page.targetId).catch(() => undefined)));
     for (const unsubscribe of this.unsubscribe) unsubscribe();
     for (const page of this.list()) this.forget(page, "the session ended");
     await this.transport.close();

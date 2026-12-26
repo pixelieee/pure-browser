@@ -38,7 +38,7 @@ This file is the map. The rules for changing the code are in [AGENTS.md](AGENTS.
 
 ```
 agent ──shell──▶ webhand click e12 ──HTTP+token──▶ daemon (one per session)
-                                                    │  Session: queue, lazy connection
+                                                    │  Session: order, lazy connection
                                                     ▼
                                               driver: act(page, steps)
                                                     │  prepare → dispatch → settle → report
@@ -50,10 +50,13 @@ agent ──shell──▶ webhand click e12 ──HTTP+token──▶ daemon (o
 
 1. **CLI** parses the words against the command's declared parameters, finds or starts the session daemon
    (`~/.webhand/daemon-<session>.json`), and posts the command.
-2. **Daemon** validates the arguments again (the MCP path arrives as JSON), runs one command at a time per
-   session, and answers with text for the model, JSON data, and an optional image.
+2. **Daemon** validates the arguments again (the MCP path arrives as JSON), runs one command at a time per page, and
+   answers with text for the model, JSON data, and an optional image. A command that names a page waits for that page
+   only. Commands that name none also run in the order they came. `status`, `pages` and `close <page>` wait for nothing,
+   so they work beside a stuck page.
 3. **Driver** runs actions through `act()`, which decides the outcome (below).
-4. **Transport** carries DevTools commands and events. Everything above it is written once for both adapters.
+4. **Transport** carries DevTools commands and events. Everything above it is written once for both adapters. Every
+   call has a time limit (`CALL_MS`, 15 s; 25 s for a navigation or a script) and is sent once.
 
 ## The outcome contract
 
@@ -62,10 +65,10 @@ the first input that can change the page.
 
 | When it fails | Outcome | Retry |
 |---|---|---|
-| During `prepare` (bad ref, covered element, disabled field, stale document) | `not_applied` | safe |
+| During `prepare` (bad ref, covered element, disabled field, stale document, no answer in time) | `not_applied` | safe |
 | In `dispatch` before `markDispatched()` | `not_applied` | safe |
 | In a page script that checks before it mutates (option not found, not editable) | `not_applied` | safe |
-| After `markDispatched()` (connection lost, page crashed, script threw) | `unknown`, with the effects seen so far | check the page first |
+| After `markDispatched()` (connection lost, page crashed, no answer in time, script threw) | `unknown`, with the effects seen so far | check the page first |
 | It returned | `applied`, with effects; `settled: false` when the page was still busy at the budget | — |
 | It returned, but a read-back after settling differs or fails | `applied`, with effects and a `warning`; the report leads with `check`, not `ok` | look at the page |
 

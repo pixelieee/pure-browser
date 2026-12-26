@@ -6,12 +6,14 @@ import { type LaunchOptions, launchChrome } from "./launch.js";
 import { RefCounter } from "./refs.js";
 import { connectCdp } from "./transport/cdp.js";
 import { listenForExtension } from "./transport/extension.js";
+import { CALL_MS } from "./transport/transport.js";
 
-/** Where the browser is. */
-export type BrowserTarget =
+/** Where the browser is. `callMs` limits each call to it (default CALL_MS). */
+export type BrowserTarget = { callMs?: number } & (
   | ({ kind: "launch" } & LaunchOptions)
   | { kind: "cdp"; url: string }
-  | { kind: "extension"; timeoutMs?: number; ports?: readonly number[] };
+  | { kind: "extension"; timeoutMs?: number; ports?: readonly number[] }
+);
 
 /** A connected browser and what to do to let it go. */
 export interface Connection {
@@ -38,7 +40,7 @@ export function parseBrowserTarget(text: string | undefined): BrowserTarget {
 /** Resolves an http://host:port DevTools address to its browser WebSocket URL. */
 async function browserWebSocketUrl(url: string): Promise<string> {
   if (url.startsWith("ws://") || url.startsWith("wss://")) return url;
-  const response = await fetch(new URL("/json/version", url)).catch((error: unknown) => {
+  const response = await fetch(new URL("/json/version", url), { signal: AbortSignal.timeout(CALL_MS) }).catch((error: unknown) => {
     throw new WebhandError("NOT_CONNECTED", `No DevTools endpoint at ${url}: ${error instanceof Error ? error.message : String(error)}.`);
   });
   const body = (await response.json()) as { webSocketDebuggerUrl?: string };
@@ -51,7 +53,7 @@ export async function connect(target: BrowserTarget, group = "webhand", refs = n
   if (target.kind === "launch") {
     const chrome = await launchChrome(target);
     try {
-      const transport = await connectCdp(chrome.webSocketUrl);
+      const transport = await connectCdp(chrome.webSocketUrl, target.callMs);
       const browser = Browser.open(transport, group, refs);
       return {
         browser,
@@ -67,11 +69,14 @@ export async function connect(target: BrowserTarget, group = "webhand", refs = n
     }
   }
   if (target.kind === "cdp") {
-    const transport = await connectCdp(await browserWebSocketUrl(target.url));
+    const transport = await connectCdp(await browserWebSocketUrl(target.url), target.callMs);
     const browser = Browser.open(transport, group, refs);
     return { browser, describe: `DevTools endpoint ${target.url}`, close: () => browser.close() };
   }
-  const listener = await listenForExtension(target.ports ? { ports: target.ports } : {});
+  const listener = await listenForExtension({
+    ...(target.ports ? { ports: target.ports } : {}),
+    ...(target.callMs === undefined ? {} : { callMs: target.callMs }),
+  });
   try {
     const transport = await listener.next(target.timeoutMs ?? 35_000);
     const browser = Browser.open(transport, group, refs);

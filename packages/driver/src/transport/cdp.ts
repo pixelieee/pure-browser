@@ -1,10 +1,8 @@
 // CdpTransport: the Transport over a browser-level DevTools WebSocket, with flat sessions. Used for a Chrome that
 // webhand launches itself (CI, automated evaluation, a dedicated profile) and for any --remote-debugging-port endpoint.
-import { type CdpEvent, type OpenedTarget, type PageTarget, type Transport, TransportError } from "./transport.js";
+import { CALL_MS, type CdpEvent, type OpenedTarget, type PageTarget, type Settlers, type Transport, TransportError, limited } from "./transport.js";
 
-interface Pending {
-  resolve(value: unknown): void;
-  reject(error: Error): void;
+interface Pending extends Settlers {
   sessionId: string;
 }
 
@@ -27,7 +25,11 @@ export class CdpTransport implements Transport {
   private readonly pageSessions = new Map<string, string>();
   private closed = false;
 
-  constructor(private readonly socket: WebSocket) {
+  constructor(
+    private readonly socket: WebSocket,
+    /** The limit of a call that names none. */
+    private readonly callMs = CALL_MS,
+  ) {
     socket.addEventListener("message", (event) => this.onMessage(String(event.data)));
     socket.addEventListener("close", () => this.shutdown("the browser connection closed"));
     socket.addEventListener("error", () => this.shutdown("the browser connection failed"));
@@ -48,12 +50,13 @@ export class CdpTransport implements Transport {
     await this.send("", "Target.closeTarget", { targetId });
   }
 
-  send<T = unknown>(sessionId: string, method: string, params: Record<string, unknown> = {}): Promise<T> {
+  send<T = unknown>(sessionId: string, method: string, params: Record<string, unknown> = {}, timeoutMs = this.callMs): Promise<T> {
     if (this.closed) return Promise.reject(new TransportError("closed", "the browser connection is closed"));
     const id = this.nextId++;
     const message = sessionId ? { id, method, params, sessionId } : { id, method, params };
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, sessionId });
+      const ends = { resolve: resolve as (value: unknown) => void, reject };
+      this.pending.set(id, { ...limited(ends, method, timeoutMs, () => this.pending.delete(id)), sessionId });
       this.socket.send(JSON.stringify(message));
     });
   }
@@ -147,14 +150,15 @@ export class CdpTransport implements Transport {
   }
 }
 
-/** Connects to a browser-level DevTools WebSocket URL (ws://127.0.0.1:PORT/devtools/browser/ID). */
-export async function connectCdp(webSocketUrl: string): Promise<CdpTransport> {
+/** Connects to a browser-level DevTools WebSocket URL (ws://127.0.0.1:PORT/devtools/browser/ID). `callMs` limits each call. */
+export async function connectCdp(webSocketUrl: string, callMs = CALL_MS): Promise<CdpTransport> {
   const socket = new WebSocket(webSocketUrl);
   await new Promise<void>((resolve, reject) => {
-    socket.addEventListener("open", () => resolve(), { once: true });
-    socket.addEventListener("error", () => reject(new TransportError("closed", `cannot connect to ${webSocketUrl}`)), { once: true });
+    const ends = limited({ resolve: () => resolve(), reject }, "the connection", callMs, () => socket.close());
+    socket.addEventListener("open", () => ends.resolve(undefined), { once: true });
+    socket.addEventListener("error", () => ends.reject(new TransportError("closed", `cannot connect to ${webSocketUrl}`)), { once: true });
   });
-  const transport = new CdpTransport(socket);
+  const transport = new CdpTransport(socket, callMs);
   await transport.start();
   return transport;
 }

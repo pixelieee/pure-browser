@@ -221,10 +221,10 @@ export async function wait(page: Page, args: WaitArgs): Promise<PageState> {
   for (;;) {
     if (page.closed) throw new WebhandError("PAGE_CLOSED", `The page closed: ${page.closed}.`);
     if (page.dialog) throw new WebhandError("DIALOG_OPEN", `A ${page.dialog.type} dialog is open: ${JSON.stringify(page.dialog.message)}.`);
-    const holds = await page.evaluate(probe, { userGesture: false }).catch((error: unknown) => {
+    const holds = await page.evaluate(probe, { userGesture: false, timeoutMs: Math.max(1, deadline - Date.now()) }).catch((error: unknown) => {
       if (error instanceof WebhandError && error.code === "PAGE_SCRIPT_ERROR" && args.selector !== undefined)
         throw new WebhandError("INVALID_INPUT", `Invalid selector ${JSON.stringify(args.selector)}.`);
-      return false; // The document is being replaced; try again.
+      return false; // The document is being replaced, or a script holds it; try again while there is time.
     });
     if (holds === true) return page.state();
     const left = deadline - Date.now();

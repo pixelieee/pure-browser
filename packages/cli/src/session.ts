@@ -1,6 +1,16 @@
-// Session: what one daemon holds: a lazily connected browser and a queue that runs commands one at a time, so
-// two callers can never interleave input on the same page.
+// Session: what one daemon holds: a lazily connected browser and the order commands run in. Commands on one page run one
+// at a time, so two callers never interleave input. Commands that name no page also run in the order they came, since
+// each may change which page is current. A command that names a page waits for that page only, so a stuck page holds up
+// nobody else.
 import { type Browser, type BrowserTarget, type Connection, type Page, RefCounter, connect } from "@webhand/driver";
+
+/**
+ * What a command waits for.
+ * - "page": the page it names or, when it names none, everything before it and then the current page.
+ * - "session": everything before it that named no page, but no page.
+ * - "none": nothing, because it only looks, or closes a page that may be stuck.
+ */
+export type Waits = "page" | "session" | "none";
 
 /** The browser state behind one daemon. */
 export class Session {
@@ -52,9 +62,18 @@ export class Session {
     return (await this.browser()).page(id);
   }
 
-  /** Runs work after everything queued before it. */
-  run<T>(work: () => Promise<T>): Promise<T> {
-    const result = this.queue.then(work, work);
+  /**
+   * Runs work once what it waits for is done. `work` gets the id of the page that is held for it: `page` when given,
+   * else the current one; undefined when no page is open or none is held.
+   */
+  run<T>(work: (page?: string) => Promise<T>, waits: Waits = "page", page?: string): Promise<T> {
+    if (waits === "none") return work(page);
+    const held = (id: string | undefined): Promise<T> => {
+      const open = id === undefined ? undefined : this.connection?.browser.list().find((candidate) => candidate.id === id);
+      return open ? open.exclusive(() => work(open.id)) : work(id);
+    };
+    if (waits === "page" && page !== undefined) return held(page);
+    const result = this.queue.then(() => (waits === "page" ? held(this.connection?.browser.current) : work(page)));
     this.queue = result.catch(() => undefined);
     return result;
   }

@@ -50,6 +50,12 @@ export class WebhandError extends Error {
   }
 }
 
+/** A transport failure in words for the caller. A page that does not answer is named as such, with what still works. */
+export function describeFailure(error: TransportError): string {
+  if (error.reason !== "timeout") return error.message;
+  return `${error.message}. A script may be holding the page; other pages still work, and \`close <page>\` or \`open <url> --new\` gets past it.`;
+}
+
 /** Converts any thrown value to wire form. Unclassified errors become INTERNAL with an unknown outcome. */
 export function toErrorInfo(error: unknown): ErrorInfo {
   if (error instanceof WebhandError) return error.toInfo();
@@ -59,6 +65,7 @@ export function toErrorInfo(error: unknown): ErrorInfo {
       retrySafety: "verify_first",
     }).toInfo();
   }
+  if (error instanceof TransportError && error.reason === "timeout") return new WebhandError("TIMEOUT", describeFailure(error)).toInfo();
   const message = error instanceof Error ? error.message : String(error);
   return new WebhandError("INTERNAL", message).toInfo();
 }

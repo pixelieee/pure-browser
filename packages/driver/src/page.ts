@@ -40,6 +40,12 @@ export interface OpenedRecord {
   page: Page;
 }
 
+/** Limits for calls that differ from the default: a server may be slow to answer a navigation, a script may wait. */
+const NAVIGATE_MS = 25_000;
+const SCRIPT_MS = 25_000;
+/** The title is a courtesy in every report; a page that is stuck must not hold the report for it. */
+const TITLE_MS = 2000;
+
 const BRACKET_CODE = /^\[([A-Z_]+)\]\s*/;
 /** The longest wait for the script that a dialog held. */
 const RESUME_MS = 3000;
@@ -64,6 +70,7 @@ export class Page {
   private openedSeq = 0;
   private readonly waiters = new Set<() => void>();
   private readonly unsubscribe: () => void;
+  private tail: Promise<unknown> = Promise.resolve();
 
   private constructor(
     readonly id: string,
@@ -125,6 +132,13 @@ export class Page {
       .map(({ sessionId, frameId }) => ({ sessionId, frameId }));
   }
 
+  /** Runs work on this page after what was queued before it, so that two callers never interleave input. */
+  exclusive<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.tail.then(work);
+    this.tail = result.catch(() => undefined);
+    return result;
+  }
+
   /** Marks the page closed and stops listening. Called by the session when the tab goes away. */
   markClosed(reason: string): void {
     if (this.closedReason) return;
@@ -155,19 +169,18 @@ export class Page {
   async state(): Promise<PageState> {
     let title = "";
     if (!this.closedReason && !this.dialogState) {
-      const read = await this.send<EvalResult>(this.sessionId, "Runtime.evaluate", { expression: "document.title", returnByValue: true }).catch(
-        () => undefined,
-      );
+      const params = { expression: "document.title", returnByValue: true };
+      const read = await this.send<EvalResult>(this.sessionId, "Runtime.evaluate", params, TITLE_MS).catch(() => undefined);
       title = String(read?.result.value ?? "");
     }
     return { pageId: this.id, url: this.url, title, epoch: this.epoch };
   }
 
   /** Sends a command on one of this page's sessions; a closed page throws PAGE_CLOSED. */
-  async send<T = unknown>(sessionId: string, method: string, params: Record<string, unknown> = {}): Promise<T> {
+  async send<T = unknown>(sessionId: string, method: string, params: Record<string, unknown> = {}, timeoutMs?: number): Promise<T> {
     if (this.closedReason)
       throw new WebhandError("PAGE_CLOSED", `The page closed: ${this.closedReason}.`, { outcome: "not_applied", retrySafety: "safe" });
-    return this.transport.send<T>(sessionId, method, params);
+    return this.transport.send<T>(sessionId, method, params, timeoutMs);
   }
 
   /**
@@ -200,14 +213,15 @@ export class Page {
   }
 
   /** Evaluates an expression in the main frame and returns its JSON value. Page exceptions throw PAGE_SCRIPT_ERROR. */
-  async evaluate(expression: string, options: { awaitPromise?: boolean; userGesture?: boolean } = {}): Promise<unknown> {
-    const read = await this.send<EvalResult>(this.sessionId, "Runtime.evaluate", {
+  async evaluate(expression: string, options: { awaitPromise?: boolean; userGesture?: boolean; timeoutMs?: number } = {}): Promise<unknown> {
+    const params = {
       expression,
       returnByValue: true,
       awaitPromise: options.awaitPromise ?? true,
       userGesture: options.userGesture ?? true,
       replMode: true,
-    });
+    };
+    const read = await this.send<EvalResult>(this.sessionId, "Runtime.evaluate", params, options.timeoutMs ?? SCRIPT_MS);
     if (read.exceptionDetails) throw new WebhandError("PAGE_SCRIPT_ERROR", describeException(read.exceptionDetails));
     return read.result.value;
   }
@@ -327,7 +341,7 @@ export class Page {
 
   /** Navigates the main frame. Resolves when the navigation commits; NAVIGATION_FAILED when it cannot. */
   async navigate(url: string): Promise<void> {
-    const result = await this.send<{ errorText?: string; loaderId?: string }>(this.sessionId, "Page.navigate", { url });
+    const result = await this.send<{ errorText?: string; loaderId?: string }>(this.sessionId, "Page.navigate", { url }, NAVIGATE_MS);
     if (result.errorText) throw new WebhandError("NAVIGATION_FAILED", `Navigation to ${url} failed: ${result.errorText}.`);
     if (result.loaderId) {
       this.loading = true;
