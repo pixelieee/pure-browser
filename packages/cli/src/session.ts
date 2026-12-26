@@ -1,12 +1,14 @@
 // Session: what one daemon holds: a lazily connected browser and a queue that runs commands one at a time, so
 // two callers can never interleave input on the same page.
-import { type Browser, type BrowserTarget, type Connection, type Page, connect } from "@webhand/driver";
+import { type Browser, type BrowserTarget, type Connection, type Page, RefCounter, connect } from "@webhand/driver";
 
 /** The browser state behind one daemon. */
 export class Session {
   private connection: Connection | undefined;
   private connecting: Promise<Connection> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
+  /** Outlives a connection: after a reconnect, refs read in the lost browser are stale, not other elements. */
+  private readonly refs = new RefCounter();
 
   constructor(
     readonly name: string,
@@ -32,7 +34,7 @@ export class Session {
       this.connecting = undefined;
     }
     if (this.connection) return this.connection.browser;
-    this.connecting ??= connect(this.target, `webhand ${this.name}`).then(
+    this.connecting ??= connect(this.target, `webhand ${this.name}`, this.refs).then(
       (connection) => {
         this.connection = connection;
         return connection;

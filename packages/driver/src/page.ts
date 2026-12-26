@@ -4,7 +4,7 @@
 import type { PageState } from "@webhand/protocol";
 import { WebhandError } from "./errors.js";
 import { isWrite, NetworkLog } from "./network.js";
-import { RefTable } from "./refs.js";
+import { type RefCounter, RefTable } from "./refs.js";
 import { type CdpEvent, type Transport, TransportError } from "./transport/transport.js";
 
 /** A child session for an out-of-process iframe. */
@@ -46,7 +46,7 @@ const RESUME_MS = 3000;
 /** One tab owned by a session. Create with Page.attach. */
 export class Page {
   readonly network = new NetworkLog();
-  readonly refs = new RefTable();
+  readonly refs: RefTable;
   /** Snapshot lines from the last snapshot, for diffs. */
   lastSnapshot: string[] | undefined;
   url = "about:blank";
@@ -69,14 +69,16 @@ export class Page {
     readonly targetId: string,
     readonly sessionId: string,
     private readonly transport: Transport,
+    counter: RefCounter | undefined,
   ) {
+    this.refs = new RefTable(counter);
     this.unsubscribe = transport.onEvent((event) => this.onEvent(event));
     this.network.isMainDocument = (entry) => entry.sessionId === this.sessionId && (!entry.frameId || entry.frameId === this.mainFrameId);
   }
 
-  /** Attaches to a page target and enables the domains the driver relies on. */
-  static async attach(id: string, transport: Transport, target: { targetId: string; sessionId: string }): Promise<Page> {
-    const page = new Page(id, target.targetId, target.sessionId, transport);
+  /** Attaches to a page target and enables the domains the driver relies on. Pages of one session share a ref counter. */
+  static async attach(id: string, transport: Transport, target: { targetId: string; sessionId: string }, counter?: RefCounter): Promise<Page> {
+    const page = new Page(id, target.targetId, target.sessionId, transport, counter);
     await page.enable(target.sessionId);
     const { frameTree } = await transport.send<{ frameTree: { frame: { id: string; url: string; loaderId: string } } }>(
       target.sessionId,
@@ -424,7 +426,7 @@ export class Page {
             this.refs.setEpoch(this.epoch);
             this.lastSnapshot = undefined;
           }
-        }
+        } else if (!root && !frame.parentId) this.refs.dropSession(event.sessionId);
         break;
       }
       case "Page.navigatedWithinDocument":

@@ -29,8 +29,8 @@ page changes:
 - **Observed effects in the same response.** Navigation (new document or same document), every state-changing
   request the page sent with its final status (`POST /api/orders -> 201`), pages it opened, dialogs it raised,
   and the visible change on the page as a snapshot diff. One round trip instead of act-then-look.
-- **Refs that cannot hit the wrong element.** Snapshot refs (`e12`) are bound to a document epoch. After a
-  navigation an old ref fails with `STALE_REF` instead of clicking whatever now sits there.
+- **Refs that cannot hit another element.** A snapshot ref (`e12`) names one element on one document, and its number
+  is not used again in the session. After a navigation, or on another page, it fails with `STALE_REF`.
 - **Real input, checked first.** Clicks are real mouse events at a point the page confirms reaches the element
   (through shadow DOM and iframes, including cross-site out-of-process frames); a covered element is refused and
   the cover is named. Text goes in through the browser's input pipeline, so framework-controlled inputs update,

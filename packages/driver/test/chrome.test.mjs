@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { after, before, describe, test } from "node:test";
-import { actions, connect, findChrome } from "../dist/index.js";
+import { actions, connect, findChrome, observe } from "../dist/index.js";
 
 const chrome = findChrome();
 
@@ -32,6 +32,45 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
     page = await connection.browser.newPage();
   });
   after(() => connection?.close());
+
+  /** The ref in the first snapshot line containing `needle`. */
+  const refOf = async (on, needle) => {
+    const { lines } = await observe.snapshot(on);
+    return /\[ref=(e\d+)\]/.exec(lines.find((line) => line.includes(needle)))[1];
+  };
+
+  test("a ref from an earlier document or another page is refused, even after a new snapshot", async () => {
+    const clicked = [];
+    const click = (name) => (_, response) => {
+      clicked.push(name);
+      response.end();
+    };
+    const button = (name) => `<button onclick="fetch('/clicked/${name}', { method: 'POST' })">${name}</button>`;
+    const routes = {
+      "GET /1": button("one"),
+      "GET /2": button("two"),
+      "POST /clicked/one": click("one"),
+      "POST /clicked/two": click("two"),
+    };
+    await serving(routes, async (origin) => {
+      const stale = (error) => error.code === "STALE_REF" && error.outcome === "not_applied";
+      await actions.navigate(page, `${origin}/1`);
+      const one = await refOf(page, "one");
+      await actions.navigate(page, `${origin}/2`);
+      const two = await refOf(page, "two");
+      await assert.rejects(actions.click(page, { target: one }), stale);
+
+      const other = await connection.browser.newPage();
+      await actions.navigate(other, `${origin}/1`);
+      const otherOne = await refOf(other, "one");
+      await assert.rejects(actions.click(other, { target: two }), stale);
+      assert.deepEqual(clicked, []);
+      await actions.click(other, { target: otherOne });
+      await actions.click(page, { target: two });
+      assert.deepEqual(clicked, ["one", "two"]);
+      await connection.browser.closePage(other.id);
+    });
+  });
 
   test("a form post that the server redirects is reported as a write", async () => {
     let posts = 0;

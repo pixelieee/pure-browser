@@ -3,6 +3,7 @@
 // opener's action effects. Pages the session did not open are never touched.
 import { WebhandError } from "./errors.js";
 import { Page } from "./page.js";
+import { RefCounter } from "./refs.js";
 import type { OpenedTarget, Transport } from "./transport/transport.js";
 
 /** The pages of one session. Create with Browser.open. */
@@ -17,14 +18,15 @@ export class Browser {
     readonly transport: Transport,
     /** Tab group name in the extension; ignored by a launched browser. */
     readonly group: string,
+    private readonly refs: RefCounter,
   ) {
     this.unsubscribe.push(transport.onPageOpened((target) => void this.onOpened(target)));
     this.unsubscribe.push(transport.onPageGone((targetId, reason) => this.onGone(targetId, reason)));
   }
 
-  /** Wraps a connected transport. */
-  static open(transport: Transport, group = "webhand"): Browser {
-    return new Browser(transport, group);
+  /** Wraps a connected transport. Pass the ref counter of an earlier connection to keep its refs from being reused. */
+  static open(transport: Transport, group = "webhand", refs = new RefCounter()): Browser {
+    return new Browser(transport, group, refs);
   }
 
   /** Opens a new blank page and makes it current. */
@@ -78,7 +80,7 @@ export class Browser {
   }
 
   private async register(target: { targetId: string; sessionId: string }): Promise<Page> {
-    const page = await Page.attach(`p${++this.counter}`, this.transport, target);
+    const page = await Page.attach(`p${++this.counter}`, this.transport, target, this.refs);
     this.pages.set(page.id, page);
     this.byTarget.set(page.targetId, page);
     this.currentId = page.id;

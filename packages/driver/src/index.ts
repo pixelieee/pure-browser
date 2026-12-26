@@ -11,7 +11,7 @@ export { NetworkLog, type NetworkEntry, isWrite, toRequestEffect } from "./netwo
 export * as observe from "./observe.js";
 export type { NetworkListItem, ScreenshotResult, SnapshotArgs, SnapshotResult, WaitArgs } from "./observe.js";
 export { type DialogState, type ElementHandle, Page } from "./page.js";
-export { type RefTarget, RefTable } from "./refs.js";
+export { RefCounter, type RefTarget, RefTable } from "./refs.js";
 export { type AXNode, type RenderOptions, diffLines, renderAXTree } from "./snapshot.js";
 export { CdpTransport, connectCdp } from "./transport/cdp.js";
 export { EXTENSION_ID, type ExtensionListener, ExtensionTransport, type ListenOptions, listenForExtension } from "./transport/extension.js";

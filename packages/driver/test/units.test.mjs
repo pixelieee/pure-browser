@@ -214,17 +214,22 @@ describe("RefTable", () => {
     assert.deepEqual(refs.resolve("@e2"), { sessionId: "s", backendNodeId: 11 });
   });
 
-  test("a new epoch makes old refs stale or unknown", () => {
+  test("a new epoch makes old refs stale, and never gives their numbers to other elements", () => {
     const refs = new RefTable();
     refs.setEpoch("p1.1");
     refs.refFor("s", 10);
     refs.setEpoch("p1.2");
+    assert.equal(refs.refFor("s", 20), "e2");
     assert.throws(
       () => refs.resolve("e1", "p1.1"),
       (error) => error.code === "STALE_REF",
     );
     assert.throws(
       () => refs.resolve("e1"),
+      (error) => error.code === "STALE_REF" && error.message.includes("e1 "),
+    );
+    assert.throws(
+      () => refs.resolve("e3"),
       (error) => error.code === "REF_NOT_FOUND",
     );
     assert.throws(

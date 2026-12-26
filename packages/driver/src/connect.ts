@@ -3,6 +3,7 @@
 import { Browser } from "./browser.js";
 import { WebhandError } from "./errors.js";
 import { type LaunchOptions, launchChrome } from "./launch.js";
+import { RefCounter } from "./refs.js";
 import { connectCdp } from "./transport/cdp.js";
 import { listenForExtension } from "./transport/extension.js";
 
@@ -45,13 +46,13 @@ async function browserWebSocketUrl(url: string): Promise<string> {
   return body.webSocketDebuggerUrl;
 }
 
-/** Connects to a browser and returns a Browser for one session. */
-export async function connect(target: BrowserTarget, group = "webhand"): Promise<Connection> {
+/** Connects to a browser and returns a Browser for one session. `refs` carries ref numbers over from an earlier connection. */
+export async function connect(target: BrowserTarget, group = "webhand", refs = new RefCounter()): Promise<Connection> {
   if (target.kind === "launch") {
     const chrome = await launchChrome(target);
     try {
       const transport = await connectCdp(chrome.webSocketUrl);
-      const browser = Browser.open(transport, group);
+      const browser = Browser.open(transport, group, refs);
       return {
         browser,
         describe: `launched Chrome (pid ${chrome.pid}, ${target.headless === false ? "headed" : "headless"})`,
@@ -67,13 +68,13 @@ export async function connect(target: BrowserTarget, group = "webhand"): Promise
   }
   if (target.kind === "cdp") {
     const transport = await connectCdp(await browserWebSocketUrl(target.url));
-    const browser = Browser.open(transport, group);
+    const browser = Browser.open(transport, group, refs);
     return { browser, describe: `DevTools endpoint ${target.url}`, close: () => browser.close() };
   }
   const listener = await listenForExtension(target.ports ? { ports: target.ports } : {});
   try {
     const transport = await listener.next(target.timeoutMs ?? 35_000);
-    const browser = Browser.open(transport, group);
+    const browser = Browser.open(transport, group, refs);
     return {
       browser,
       describe: `extension ${transport.hello.extensionVersion} on port ${listener.port}`,
