@@ -33,12 +33,14 @@ describe("session order", () => {
 });
 
 describe("a stuck page", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHROME)" }, () => {
-  const CALL_MS = 1500;
+  // Short enough for a test, long enough for a loaded machine to answer an ordinary call.
+  const CALL_MS = 5000;
   let home;
   let daemon;
   let server;
   let origin;
   let posts = 0;
+  let onWrite = () => undefined;
   const run = async (command, args = {}) => {
     const result = await runRemote(daemon.state, command, args);
     return result.ok ? result.output : result.error;
@@ -50,7 +52,10 @@ describe("a stuck page", { skip: chrome ? false : "no Chrome found (set WEBHAND_
     const html = `<button id="go">Go</button><script>document.getElementById('go').onclick = () => {
       const request = new XMLHttpRequest(); request.open('POST', '/write', false); request.send(); for (;;); };</script>`;
     server = createServer((request, response) => {
-      if (request.method === "POST") posts++;
+      if (request.method === "POST") {
+        posts++;
+        onWrite();
+      }
       response.writeHead(200, { "content-type": "text/html" });
       response.end(request.url === "/stuck" ? html : "<h1>Fine</h1>");
     });
@@ -67,11 +72,15 @@ describe("a stuck page", { skip: chrome ? false : "no Chrome found (set WEBHAND_
   });
 
   test("its click ends as unknown and is sent once, while other pages go on and it can be closed", async () => {
-    await run("open", { url: `${origin}/fine` });
+    assert.match((await run("open", { url: `${origin}/fine` })).text, /^ok · p1/);
     // Another site, so that Chrome gives it another process.
-    await run("open", { url: `${origin.replace("127.0.0.1", "localhost")}/stuck`, new: true });
+    assert.match((await run("open", { url: `${origin.replace("127.0.0.1", "localhost")}/stuck`, new: true })).text, /^ok · p2/);
 
+    const wrote = new Promise((resolve) => {
+      onWrite = resolve;
+    });
     const click = run("click", { target: "#go", page: "p2" });
+    await wrote; // From here on the page is stuck.
     const beside = await Promise.race([run("text", { page: "p1" }).then((output) => output.text), click.then(() => "the click ended first")]);
     assert.equal(beside, "Fine");
 
