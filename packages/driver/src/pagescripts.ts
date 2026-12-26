@@ -91,6 +91,41 @@ export const EDIT_INFO = `function () {
     password: type === 'password' || /password|passcode|one-time-code/i.test(String(el.autocomplete || '')) };
 }`;
 
+/**
+ * Walks from the focused element of a document into open shadow roots and same-origin iframes, to the element that
+ * keys go to. `start` is a document; null when nothing has the focus. A cross-origin iframe is returned as itself.
+ */
+const DEEP_ACTIVE = `(start) => {
+  let el = start.activeElement;
+  while (el) {
+    let inner = el.shadowRoot && el.shadowRoot.activeElement;
+    if (!inner && /^i?frame$/i.test(el.tagName)) { try { inner = el.contentDocument && el.contentDocument.activeElement; } catch {} }
+    if (!inner) return el;
+    el = inner;
+  }
+  return null;
+}`;
+
+/** An expression for the element of a frame's document that has the focus; see DEEP_ACTIVE. */
+export const ACTIVE_ELEMENT = `(${DEEP_ACTIVE})(document)`;
+
+/** Focuses the element and tells whether it, or something inside it, now has the focus, and what has it instead. */
+export const FOCUS = `function () {
+  this.focus({ preventScroll: true });
+  const active = (${DEEP_ACTIVE})(this.ownerDocument);
+  const parentOf = (node) => node.parentElement || (node.getRootNode && node.getRootNode().host) || null;
+  let held = false;
+  for (let node = active; node && !held; node = parentOf(node)) held = node === this;
+  if (!held && active && active.ownerDocument !== this.ownerDocument) held = this.contains(this.ownerDocument.activeElement);
+  return { held, active: active ? (${DESCRIBE}).call(active) : null };
+}`;
+
+/** What has the focus in the element's document: its EDIT_INFO and a description; null when nothing has it. */
+export const ACTIVE_INFO = `function () {
+  const active = (${DEEP_ACTIVE})(this.ownerDocument);
+  return active ? { info: (${EDIT_INFO}).call(active), element: (${DESCRIBE}).call(active) } : null;
+}`;
+
 /** Input types where typing does not set the value; they get the native value setter plus input/change events. */
 export const SETTER_TYPES = ["date", "time", "datetime-local", "month", "week", "color", "range"];
 
@@ -113,12 +148,21 @@ export const SET_NATIVE_VALUE = `function (value) {
   this.dispatchEvent(new Event('input', { bubbles: true })); this.dispatchEvent(new Event('change', { bubbles: true }));
 }`;
 
-/** Reads the element's current value. Password-like fields come back masked. */
-export const READ_VALUE = `function () {
+/**
+ * Reads the element's current value and whether it is `expected`, comparing in the page so a masked value is judged
+ * too. Differences no one would call one are ignored: line ending style, colour case, and in rich text the
+ * width of blank space and the number of line breaks. Password-like fields come back masked.
+ */
+export const READ_VALUE = `function (expected) {
   const type = String(this.type || '').toLowerCase();
   const masked = type === 'password' || /password|passcode|one-time-code/i.test(String(this.autocomplete || ''));
   const value = this.isContentEditable ? this.innerText : String(this.value ?? '');
-  return { value: masked ? '\\u2022'.repeat(value.length) : value, masked };
+  const rich = this.isContentEditable;
+  const plain = (text) => {
+    const lines = String(text).replace(/\\r\\n?/g, '\\n');
+    return rich ? lines.replace(/[ \\t\\u00a0]+/g, ' ').replace(/ *\\n[ \\n]*/g, '\\n').trim() : type === 'color' ? lines.toLowerCase() : lines;
+  };
+  return { value: masked ? '\\u2022'.repeat(value.length) : value, masked, matches: plain(value) === plain(expected) };
 }`;
 
 /** Selects an option of a <select> by value, then by visible label. Throws [OPTION_NOT_FOUND] with the choices. */

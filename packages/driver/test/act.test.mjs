@@ -51,6 +51,19 @@ describe("act", () => {
     assert.equal(report.settled, true);
   });
 
+  test("a read-back that differs is a warning on an applied action, and so is one that fails", async () => {
+    const steps = { prepare: async () => 0, dispatch: async (_, mark) => mark() };
+    const differs = await act(fakePage(), { ...steps, verify: async () => ({ result: { value: "y" }, warning: "It holds y." }) });
+    assert.deepEqual([differs.result, differs.warning], [{ value: "y" }, "It holds y."]);
+    const fails = await act(fakePage(), {
+      ...steps,
+      verify: async () => {
+        throw new Error("the field is gone");
+      },
+    });
+    assert.match(fails.warning, /input was sent, but its result could not be read back: the field is gone/);
+  });
+
   test("any failure in prepare is not_applied and safe, even an unexpected one", async () => {
     await rejects(
       act(fakePage(), {

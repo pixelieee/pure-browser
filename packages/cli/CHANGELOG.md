@@ -6,3 +6,5 @@
 - `upload` reads back the names and sizes of the files the input holds, and the snapshot shows a file input as
   `file "Label"` with its chosen file as value=. Agents in the evaluation listed the directory before uploading in
   about half of the settings-save episodes; the read-back answers what they were checking.
+- A report leads with `check` and a `warning:` line, not with `ok`, when the input went in but the page does not hold what
+  was asked for.

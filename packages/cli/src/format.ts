@@ -47,9 +47,10 @@ export function formatEffects(effects: Effects | undefined, advice = true): stri
   return lines;
 }
 
-/** A successful action. */
+/** An action whose input went in. Leads with "ok", or with "check" and a warning when the page does not hold what was asked for. */
 export function formatReport(report: ActionReport, changes?: string[], advice = true): string {
-  const lines = [`ok · ${formatPage(report.page)} · ${report.settled ? "settled" : "still busy"} in ${report.ms} ms`];
+  const lines = [`${report.warning ? "check" : "ok"} · ${formatPage(report.page)} · ${report.settled ? "settled" : "still busy"} in ${report.ms} ms`];
+  if (report.warning) lines.push(`warning: ${report.warning}`);
   lines.push(...formatEffects(report.effects, advice));
   if (report.result !== undefined) lines.push(`result: ${stringify(report.result)}`);
   if (changes) {

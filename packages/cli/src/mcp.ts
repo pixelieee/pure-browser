@@ -18,6 +18,7 @@ const SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS = [
   "webhand drives a Chrome browser. Start with `open`, then `snapshot` to see the page; act on refs like e12 from the snapshot.",
   "Every action reports its outcome: ok with effects (navigation, write requests with status, opened pages, dialogs) and the visible page changes,",
+  "check with a warning (the input went in, but the page does not hold what you asked for),",
   "or an error with outcome not_applied (nothing happened, safe to retry), or unknown (check the page before retrying).",
   "A `write:` line means the page sent a state-changing request (POST/PUT/PATCH/DELETE); do not repeat the action blindly.",
   "A `beacon:` line is a fire-and-forget ping (usually analytics) the page sent on its own, not a change you made.",

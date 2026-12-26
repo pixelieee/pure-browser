@@ -94,6 +94,12 @@ describe("report text", () => {
     );
   });
 
+  test("a report with a warning does not lead with ok", () => {
+    const page = { pageId: "p1", url: "https://a.test/", title: "A", epoch: "p1.1" };
+    const text = formatReport({ page, effects: { opened: [], writes: [], reads: 0 }, settled: true, ms: 5, warning: "It holds nothing." });
+    assert.deepEqual(text.split("\n"), ['check · p1 "A" https://a.test/ (epoch p1.1) · settled in 5 ms', "warning: It holds nothing."]);
+  });
+
   test("an error says whether the page changed and what to do next", () => {
     const text = formatError({
       code: "INPUT_LOST",

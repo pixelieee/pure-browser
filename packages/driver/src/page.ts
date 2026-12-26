@@ -4,6 +4,7 @@
 import type { PageState } from "@webhand/protocol";
 import { WebhandError } from "./errors.js";
 import { isWrite, NetworkLog } from "./network.js";
+import { ACTIVE_ELEMENT } from "./pagescripts.js";
 import { type RefCounter, RefTable } from "./refs.js";
 import { type CdpEvent, type Transport, TransportError } from "./transport/transport.js";
 
@@ -255,9 +256,31 @@ export class Page {
     }
     const objectId = read.result.objectId;
     if (!objectId) throw new WebhandError("REF_NOT_FOUND", `No element matches ${JSON.stringify(target)}.`);
-    const { node } = await this.send<{ node: { backendNodeId: number } }>(this.sessionId, "DOM.describeNode", { objectId });
-    await this.send(this.sessionId, "Runtime.releaseObject", { objectId }).catch(() => undefined);
-    return { sessionId: this.sessionId, backendNodeId: node.backendNodeId };
+    return this.handleOf(this.sessionId, objectId);
+  }
+
+  /** The element that keys go to, inside iframes and shadow roots too; undefined when nothing has the focus. */
+  async focused(): Promise<ElementHandle | undefined> {
+    let sessionId = this.sessionId;
+    for (;;) {
+      const read = await this.send<EvalResult>(sessionId, "Runtime.evaluate", { expression: ACTIVE_ELEMENT, returnByValue: false });
+      if (!read.result.objectId) return undefined;
+      const handle = await this.handleOf(sessionId, read.result.objectId);
+      let inside: string | undefined;
+      for (const child of this.childFrames(sessionId)) {
+        const owner = await this.send<{ backendNodeId: number }>(sessionId, "DOM.getFrameOwner", { frameId: child.frameId }).catch(() => undefined);
+        if (owner?.backendNodeId === handle.backendNodeId) inside = child.sessionId;
+      }
+      if (inside === undefined) return handle;
+      sessionId = inside;
+    }
+  }
+
+  /** Turns a Runtime object that is a node into a handle, and releases the object. */
+  private async handleOf(sessionId: string, objectId: string): Promise<ElementHandle> {
+    const { node } = await this.send<{ node: { backendNodeId: number } }>(sessionId, "DOM.describeNode", { objectId });
+    await this.send(sessionId, "Runtime.releaseObject", { objectId }).catch(() => undefined);
+    return { sessionId, backendNodeId: node.backendNodeId };
   }
 
   /** A Runtime object id for an element. A node that is gone throws STALE_REF. */

@@ -67,6 +67,7 @@ the first input that can change the page.
 | In a page script that checks before it mutates (option not found, not editable) | `not_applied` | safe |
 | After `markDispatched()` (connection lost, page crashed, script threw) | `unknown`, with the effects seen so far | check the page first |
 | It returned | `applied`, with effects; `settled: false` when the page was still busy at the budget | — |
+| It returned, but a read-back after settling differs or fails | `applied`, with effects and a `warning`; the report leads with `check`, not `ok` | look at the page |
 
 `unknown` is never rounded to a guess. An agent that sees `unknown` and a `write:` line knows the server may
 already have the order.

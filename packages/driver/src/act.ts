@@ -20,6 +20,18 @@ export interface ActOptions {
 export interface ActionSteps<P> {
   prepare(): Promise<P>;
   dispatch(prepared: P, markDispatched: () => void): Promise<unknown>;
+  /**
+   * Reads back, once the page has settled, whether it holds what was asked for. `result` replaces what dispatch
+   * returned. Not called when a dialog is open or the page closed. A failure here becomes a warning, never an error:
+   * the input has gone in.
+   */
+  verify?(prepared: P, result: unknown): Promise<Verified>;
+}
+
+/** What verify() read back. `warning` is a sentence for the caller when the page differs from what was asked. */
+export interface Verified {
+  result: unknown;
+  warning?: string;
 }
 
 /** Errors that page scripts raise before they mutate anything; they stay `not_applied` even after dispatch began. */
@@ -77,6 +89,14 @@ export async function act<P>(page: Page, steps: ActionSteps<P>, options: ActOpti
   }
 
   const settled = await page.settle(options.settleMs ?? 3000);
+  let warning: string | undefined;
+  if (steps.verify && !page.dialog && !page.closed) {
+    try {
+      ({ result, warning } = await steps.verify(prepared, result));
+    } catch (error) {
+      warning = `The input was sent, but its result could not be read back: ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
   const effects = await collect();
   return {
     page: await page.state(),
@@ -84,6 +104,7 @@ export async function act<P>(page: Page, steps: ActionSteps<P>, options: ActOpti
     settled,
     ms: Date.now() - started,
     ...(result === undefined ? {} : { result }),
+    ...(warning === undefined ? {} : { warning }),
   };
 }
 
