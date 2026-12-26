@@ -25,7 +25,9 @@ jobs:
           - { os: ubuntu-latest, node: 22 }
           - { os: ubuntu-latest, node: 24 }
           - { os: windows-latest, node: 22 }
-          - { os: macos-latest, node: 22 }
+          # Intel on purpose: jobs for the arm64 runners (macos-latest) got no machine and were cancelled after 15 or more
+          # minutes in the queue, which failed every run they were part of (2026-12-14 and 15).
+          - { os: macos-15-intel, node: 22 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
