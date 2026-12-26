@@ -20,3 +20,5 @@
 - A click in a cross-site frame reaches it when the tab is not in front. It used to go to the outer page, and the report
   said `ok`. A tab of webhand now counts as visible and focused for its page; where Chrome does not allow that, such a
   click is refused.
+- A click no longer waits for the page to draw a frame before it presses. In a tab that is not in front that took up to a
+  second.

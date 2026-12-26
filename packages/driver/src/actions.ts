@@ -2,6 +2,7 @@
 // an ActionReport with observed effects or throws a WebhandError with an honest outcome.
 import { existsSync } from "node:fs";
 import { basename, resolve as resolvePath } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type { ActionReport } from "@webhand/protocol";
 import { type ActOptions, act } from "./act.js";
 import { WebhandError } from "./errors.js";
@@ -109,6 +110,25 @@ async function dispatchMouse(page: Page, events: Record<string, unknown>[]): Pro
   }
 }
 
+/** How long a click waits for the page to have seen the mouse arrive: three frames of a page that is drawn. */
+const MOVE_MS = 50;
+
+/**
+ * Moves the mouse to a point and clicks. Chrome holds a mouse move until the page draws its next frame, which in a tab
+ * that is not in front can take a second, but delivers it at the latest together with the press, in order. So the press
+ * need not wait longer than MOVE_MS.
+ */
+async function clickAt(page: Page, [move, ...rest]: Record<string, unknown>[], markDispatched: () => void): Promise<void> {
+  if (move) {
+    const moved = page.sendInput("Input.dispatchMouseEvent", move);
+    moved.catch(() => undefined); // A failure after the wait shows in the press too.
+    const waited = new AbortController();
+    await Promise.race([moved, delay(MOVE_MS, undefined, { signal: waited.signal }).catch(() => undefined)]).finally(() => waited.abort());
+  }
+  markDispatched();
+  await dispatchMouse(page, rest);
+}
+
 async function dispatchKeys(page: Page, keys: string): Promise<void> {
   const chords = keys.trim().split(/\s+/).map(parseChord);
   for (const chord of chords) {
@@ -140,10 +160,7 @@ export function click(page: Page, args: ClickArgs, options: ActOptions = {}): Pr
       },
       dispatch: async ({ point, modifiers }, markDispatched) => {
         const events = clickEvents(point.x, point.y, { button: args.button ?? "left", clickCount: args.clickCount ?? 1, modifiers });
-        const [move, ...rest] = events;
-        if (move) await page.sendInput("Input.dispatchMouseEvent", move);
-        markDispatched();
-        await dispatchMouse(page, rest);
+        await clickAt(page, events, markDispatched);
       },
     },
     options,
@@ -340,10 +357,7 @@ export function check(page: Page, args: TargetArgs & { checked: boolean }, optio
         return { element, point: await clickPoint(page, element) };
       },
       dispatch: async ({ point }, markDispatched) => {
-        if (point) {
-          markDispatched();
-          await dispatchMouse(page, clickEvents(point.x, point.y));
-        }
+        if (point) await clickAt(page, clickEvents(point.x, point.y), markDispatched);
         return { checked: null, changed: point !== undefined };
       },
       verify: async ({ element, point }) => {

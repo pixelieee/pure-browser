@@ -1,7 +1,7 @@
 // Page over a fake transport: what it does with events that are hard to produce on purpose in a real browser.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { Page, act } from "../dist/index.js";
+import { Page, act, actions } from "../dist/index.js";
 
 /** A transport that answers every command at once, and lets the test emit events. */
 function fakeTransport() {
@@ -55,6 +55,28 @@ describe("Page", () => {
     page.recordOpened(popup);
     t.mock.timers.tick(400);
     assert.equal(await settling, true);
+  });
+
+  test("a click does not wait for a mouse move that the page is slow to take, and keeps the order", async () => {
+    const transport = fakeTransport();
+    const page = await Page.attach("p1", transport, { targetId: "T", sessionId: "S" });
+    const answer = transport.send;
+    const sent = [];
+    let takeMove;
+    transport.send = async (session, method, params) => {
+      if (method === "Runtime.evaluate" && params.expression.includes("querySelector")) return { result: { objectId: "O" } };
+      if (method === "DOM.describeNode") return { node: { backendNodeId: 1 } };
+      if (method === "DOM.resolveNode") return { object: { objectId: "O" } };
+      if (method === "Runtime.callFunctionOn") return { result: { value: params.functionDeclaration.includes("OPTION") ? false : { x: 1, y: 2 } } };
+      if (method !== "Input.dispatchMouseEvent") return answer(session, method);
+      sent.push(params.type);
+      // As Chrome does for a tab that is not drawn: the move is answered only once the press is there.
+      if (params.type === "mouseMoved") return new Promise((resolve) => (takeMove = resolve));
+      takeMove({});
+      return {};
+    };
+    await actions.click(page, { target: "#go" }, { settleMs: 1 });
+    assert.deepEqual(sent, ["mouseMoved", "mousePressed", "mouseReleased"]);
   });
 
   test("a cancelled command stops before its input, or completes the input it has begun", async () => {
