@@ -97,6 +97,9 @@ export class Page {
   static async attach(id: string, transport: Transport, target: { targetId: string; sessionId: string }, counter?: RefCounter): Promise<Page> {
     const page = new Page(id, target.targetId, target.sessionId, transport, counter);
     await page.enable(target.sessionId);
+    // An agent's tab is seldom the one in front, and Chrome draws a hidden tab hardly ever: mouse input waits seconds for
+    // a frame, and input for a cross-site frame goes to the outer page. This makes the tab count as visible and focused.
+    await transport.send(target.sessionId, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => undefined);
     const { frameTree } = await transport.send<{ frameTree: { frame: { id: string; url: string; loaderId: string } } }>(
       target.sessionId,
       "Page.getFrameTree",

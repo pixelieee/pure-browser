@@ -90,6 +90,12 @@ async function clickPoint(page: Page, element: ElementHandle): Promise<{ x: numb
       "TARGET_NOT_INTERACTABLE",
       "This is an option of a native <select>; use `select <select-ref> <value>` instead of clicking it.",
     );
+  // Chrome would give the input to the outer page, and the report would say ok (see Page.attach).
+  if (element.sessionId !== page.sessionId && (await page.evaluate("document.visibilityState", { userGesture: false })) === "hidden")
+    throw new WebhandError(
+      "TARGET_NOT_INTERACTABLE",
+      "The element is in a cross-site frame of a hidden tab, which mouse input does not reach. Bring the tab to the front.",
+    );
   await page.scrollIntoView(element);
   const point = await page.callOn<{ x: number; y: number }>(element, HIT_POINT);
   const origin = await page.frameOrigin(element.sessionId);

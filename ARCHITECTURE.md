@@ -109,6 +109,8 @@ waits for every image, which an agent does not need.
   for one epoch; on a new document all refs are dropped and old ones fail with `STALE_REF`. Ref numbers are shared by
   the pages of a webhand session and never reused, so an old ref is refused even after a new snapshot. Within an epoch
   a node keeps its ref across snapshots, so snapshots can be diffed.
+- Every page has focus emulation on, so that its tab counts as visible and focused while another one is in front. Chrome
+  hardly draws a hidden tab: a mouse move then waits five seconds, and input for a cross-site frame goes to the outer page.
 - Click points come from a hit test in the page (`pagescripts.ts`): the point must reach the element itself, or a
   non-interactive descendant, through shadow roots. Covered elements fail with `TARGET_BLOCKED` naming the cover.
   Points are translated through same-process frames in the page and through out-of-process frame owners on the

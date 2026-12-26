@@ -134,6 +134,29 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
     });
   });
 
+  test("a click reaches a cross-site frame in a tab that is not in front, or is refused", async () => {
+    await serving({ "GET /frame": "<button onclick=\"this.textContent = 'pressed'\">inner</button>" }, async (origin) => {
+      await onPage(`<iframe src="${origin.replace("127.0.0.1", "localhost")}/frame"></iframe>`, async () => {
+        const front = await connection.browser.newPage();
+        try {
+          await page.send(page.sessionId, "Emulation.setFocusEmulationEnabled", { enabled: false });
+          const inner = await refOf(page, "inner");
+          await assert.rejects(actions.click(page, { target: inner }), refused("TARGET_NOT_INTERACTABLE", /hidden tab/));
+          await page.send(page.sessionId, "Emulation.setFocusEmulationEnabled", { enabled: true });
+          await actions.click(page, { target: inner });
+          assert.ok(await refOf(page, "pressed"));
+          // Every page starts that way: this one was in front once and is covered now.
+          await actions.navigate(front, `${origin}/frame`);
+          const cover = await connection.browser.newPage();
+          assert.equal(await front.evaluate("document.visibilityState + document.hasFocus()"), "visibletrue");
+          await connection.browser.closePage(cover.id);
+        } finally {
+          await connection.browser.closePage(front.id);
+        }
+      });
+    });
+  });
+
   test("fill warns when the field does not hold the text", async () => {
     const html = `<input id="short" maxlength="3"><input id="pin" type="password" maxlength="3"><input id="date" type="date">
       <input id="late" oninput="setTimeout(() => { this.value = this.value.toUpperCase(); })"><textarea id="area"></textarea>
