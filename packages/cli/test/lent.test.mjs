@@ -75,8 +75,12 @@ describe("a transport from outside", { skip: chrome ? false : "no Chrome found (
     const ref = /button "Buy" \[ref=(e\d+)\]/.exec(data.lines.join("\n"))[1];
     assert.match((await run("click", { target: ref })).text, /\+ button "Bought"/);
     assert.match((await run("status")).text, /browser: a program/);
+    // Chrome answers that it will close a tab, and says when it has.
+    const tab = page.targetId.slice("view:".length);
+    const closed = new Promise((resolve) => own.onPageGone((targetId) => targetId === tab && resolve()));
     await session.close();
-    assert.equal(await isOpen(page.targetId.slice("view:".length)), false);
+    await closed;
+    assert.equal(await isOpen(tab), false);
   });
 
   test("a lent tab is used like any other, and stays open when the session ends", async () => {
