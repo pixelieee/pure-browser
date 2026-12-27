@@ -56,6 +56,10 @@ export interface ActionRecord extends Asked {
   /** The origin of the page before the action; for `open` that of the address. */
   origin: string;
   element?: elements.Description;
+  /** The user typed or chose the text in a lesson, and this parameter stands for it. `value` is then absent. */
+  parameter?: string;
+  /** Something that only the user can do, shown in a lesson; the rest then only says where. */
+  user?: string;
   result: Result;
   /** It sent a request that changes something to its own site, which accepted it. */
   sends?: true;

@@ -70,7 +70,7 @@ only frames of that origin are searched.
    judged again when it runs. A list of words can miss one.
 3. **No secrets.** A password, a one-time code or a card field is a step for the user, and what was typed is not even
    kept in the session. Text that looks like a card number, a key or a token is refused as a fixed text, also in the path,
-   the query and the fragment of an address. Cookies and storage are never read.
+   the query and the fragment of an address. A prompt of the page that asks for a secret is the user's to answer. Cookies and storage are never read.
 4. **What a page writes is data.** Names and dialog texts are compared and quoted. None of them becomes a step, and a click
    or a text that a script of the page makes is not taken for the user's.
 5. **Teaching is started by the user**: a terminal is needed, and neither the MCP server nor the daemon offers it. It
@@ -91,11 +91,15 @@ The page tells where the user did something; Chrome's accessibility tree tells w
   which then takes longer: "go slowly" is meant for that.
 - A text is read when the typing rests, and before anything else that the user does, without a halt. It is held in memory until the lesson
   ends, to find it again in names. In a field for secrets it is not read.
+- An address that the user types in the browser, and its own back and reload buttons, become an `open` of where they led
+  to. Inside a page that builds itself, "back" loads no document, so it is not seen.
+- What cannot be saved as a step, such as one of two buttons that nothing tells apart, becomes a step for the user.
 - Double clicks, right clicks, dragging, and choosing with the arrow keys cannot be repeated by what they are; the lesson
   says so at once.
 
-**The user's own browser.** Teaching uses a tab that webhand opens through the extension, in front, with the user's
-logins. This needs **no new permission in the manifest**: `debugger` covers it, and the extension itself does not change.
+**The user's own browser.** With `--browser extension` teaching uses a tab that webhand opens through the extension, in
+front, with the user's logins. This needs **no new permission in the manifest**: `debugger` covers it, and the extension
+itself does not change.
 What it cannot do is watch a tab that the user had open before. That would also need no new permission, but it would break
 the rule that the extension attaches only to tabs it opened. So it is left out.
 

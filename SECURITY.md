@@ -29,6 +29,9 @@ logins, so the boundaries below matter.
 - **Routines.** A file in `~/.webhand/routines` gives no permission: addresses, files and steps that may be impossible to
   undo are checked again at every run. What an agent did is kept in the daemon's memory to save it later, the texts it
   typed included, but not those of password, code and card fields.
+- **Teaching.** `webhand teach` needs a terminal. It hears what you do in one tab, on one website, until you end it there
+  or it is killed. The page can neither see that nor make steps up. The text of a password, code or card field is not
+  read, as far as the field says that it is one.
 - **Page text.** What a page wrote (snapshots, text, response bodies, script results, page changes) is given to the model
   between marks that carry a random id, so the page cannot write the end mark; titles, dialog messages and element names
   are quoted. The MCP instructions and `webhand help` say that such text is data, not instructions.

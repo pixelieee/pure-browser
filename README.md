@@ -120,6 +120,17 @@ add-person: done, 3 steps, 2 looks, 1.9 s
    write: POST https://crm.example.test/people -> 303 [71444.9]
 ```
 
+You can also show it yourself, once:
+
+```
+webhand teach add-person https://crm.example.test/people/new
+```
+
+This opens a tab in a browser with a window (`--browser extension` for your own Chrome, with your logins) and says
+RECORDING. A red frame is around the tab as long as it records. Do the task there; the terminal shows every step as it is
+seen. Enter in the terminal saves it, Esc throws it away. Only that website is recorded, and only that tab with what it
+opens. Every text that you type becomes a parameter, called like its field.
+
 - The file (`~/.webhand/routines`) has the names of parameters, not their texts. Passwords, codes and card numbers are never
   kept: such a field is a step for you, where every run stops. Texts and addresses that look like a key or a token are
   refused.

@@ -142,7 +142,8 @@ export function toStep(record: ActionRecord, page: number, values: Values, marke
 }
 
 function plainStep(record: ActionRecord, page: number, values: Values, marked: boolean): RoutineStep {
-  const { do: verb, element, value, dialog, how, number, sends, loads } = record;
+  const { do: verb, element, value, parameter, user, dialog, how, number, sends, loads } = record;
+  if (user !== undefined) return { kind: "user", why: user };
   if (isSecret(element) && value === undefined && ["fill", "type", "press"].includes(verb)) return userStep(element);
   if (value === "accept" && secretAnswer(dialog))
     return { kind: "user", why: `answer the prompt ${JSON.stringify(dialog?.message)}, which webhand does not keep` };
@@ -155,7 +156,7 @@ function plainStep(record: ActionRecord, page: number, values: Values, marked: b
       `Action ${number} was on one of several elements that are called ${element.role} ${JSON.stringify(element.name)}, and nothing tells them apart.`,
     );
   let { origin } = record;
-  let slot = value === undefined ? undefined : toSlot(value, values);
+  let slot: Slot | undefined = parameter === undefined ? (value === undefined ? undefined : toSlot(value, values)) : { kind: "parameter", parameter };
   if (verb === "open") {
     const url = new URL(value ?? "about:blank");
     if (!/^https?:$/.test(url.protocol)) throw notRoutine(`Action ${number} opened an address that is not one of a website.`);

@@ -71,6 +71,14 @@ const PAGES = {
     ),
   // Its form opens in another tab.
   "/out": () => page("Start", '<a href="/form" target="_blank">Open the form</a>'),
+  // Two buttons that nothing tells apart, called like what was typed; and a page that asks for a text.
+  "/twins": () =>
+    page(
+      "Twins",
+      `<label>Who <input oninput="document.querySelectorAll('button.like').forEach((one) => { one.textContent = 'Greet ' + this.value; })"></label>
+      <button class="like">Greet</button><button class="like">Greet</button><button onclick="ask()">Ask</button><script>${POST}
+      const ask = () => post('/api/answers', { answer: prompt('How many?'), code: prompt('Your PIN code?') });</script>`,
+    ),
   "/sign-in": () =>
     page(
       "Sign in",

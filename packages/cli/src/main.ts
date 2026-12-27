@@ -2,15 +2,20 @@
 // The webhand command. `webhand <command> [args]` runs a command on the session daemon (started on demand);
 // `webhand daemon` runs the daemon in the foreground; `webhand mcp` serves MCP on stdio.
 import { createWriteStream, readFileSync } from "node:fs";
-import { WebhandError, parseBrowserTarget, toErrorInfo } from "@webhand/driver";
+import { type BrowserTarget, WebhandError, connect, parseBrowserTarget, toErrorInfo } from "@webhand/driver";
 import { parseArgv, usage } from "./args.js";
 import { type ClientOptions, ensureDaemon, runRemote, stopDaemon } from "./client.js";
 import { COMMANDS, errorText, findCommand } from "./commands.js";
 import { runDaemon } from "./daemon.js";
-import { limitsFrom } from "./limits.js";
+import { admitUrl, limitsFrom } from "./limits.js";
 import { serveMcp } from "./mcp.js";
 import { installExtension, pairingToken } from "./pairing.js";
-import { checkSessionName, webhandHome } from "./paths.js";
+import { checkSessionName, routinesFolder, webhandHome } from "./paths.js";
+import { RoutineFiles } from "./routine/file.js";
+import { lesson } from "./routine/lesson.js";
+import { Records } from "./routine/record.js";
+import { Routines } from "./routine/store.js";
+import { ended } from "./routine/terminal.js";
 
 /** Exit codes. */
 const EXIT = { ok: 0, failed: 1, usage: 2, unavailable: 3 } as const;
@@ -57,6 +62,7 @@ function help(): string {
     "  help <command>   details of one command",
     "  mcp              serve the commands as MCP tools on stdio",
     "  stop             stop the session daemon and its pages",
+    "  teach <name> <url>  show a routine once: records what you do on this website until you press Enter here",
     "  extension        write the paired extension and print its folder, to load unpacked in your own Chrome",
     "",
     "A typical loop: open <url> -> snapshot -> click e3 / fill e5 <text> -> read the report -> snapshot --diff.",
@@ -92,6 +98,32 @@ function redirectOutput(path: string): void {
   process.stderr.write = write as typeof process.stderr.write;
 }
 
+/** Lets the user at this terminal show a routine once, in a browser with a window that nothing else drives. */
+async function teach([name, address, ...more]: string[], client: ClientOptions): Promise<number> {
+  if (name === undefined || address === undefined || more.length)
+    throw new WebhandError("INVALID_INPUT", "Give a name and one address: webhand teach <name> <url>");
+  if (!process.stdin.isTTY) throw new WebhandError("INVALID_INPUT", "Only a person at a terminal can teach.");
+  const url = admitUrl(address, limitsFrom(process.env, process.cwd()));
+  const target = browserTarget(client, client.browserExplicit ? client.browser : "headed");
+  const connection = await connect(target, "webhand teach").catch((error: unknown) => {
+    if (target.kind === "extension") process.stderr.write("If a session of webhand uses your Chrome, end it first with `webhand stop`.\n");
+    throw error;
+  });
+  try {
+    const routines = new Routines(new RoutineFiles(routinesFolder(client.home)), new Records());
+    const print = (text: string) => void process.stdout.write(`${text}\n`);
+    return (await lesson(routines, connection.browser, name, url, { print, ended: () => ended(process.stdin) })) ? EXIT.ok : EXIT.failed;
+  } finally {
+    await connection.close();
+  }
+}
+
+/** The browser of a session, with the pairing token that the extension needs. */
+function browserTarget({ home }: ClientOptions, text: string): BrowserTarget {
+  const target = parseBrowserTarget(text);
+  return target.kind === "extension" ? { ...target, token: () => pairingToken(home) } : target;
+}
+
 async function main(argv: string[]): Promise<number> {
   const env = process.env;
   const options = globals(argv, env);
@@ -118,12 +150,11 @@ async function main(argv: string[]): Promise<number> {
       const nonce = valueAfter(words, "--nonce");
       const log = valueAfter(words, "--log");
       if (log) redirectOutput(log);
-      const target = parseBrowserTarget(client.browser);
       const daemon = await runDaemon({
         home: client.home,
         session: client.session,
         browserText: client.browser,
-        target: target.kind === "extension" ? { ...target, token: () => pairingToken(client.home) } : target,
+        target: browserTarget(client, client.browser),
         ...(nonce ? { nonce } : {}),
       });
       const stop = () => void daemon.stop();
@@ -154,6 +185,8 @@ async function main(argv: string[]): Promise<number> {
       );
       return EXIT.ok;
     }
+    case "teach":
+      return teach(words, client);
     case "extension":
       process.stdout.write(`${await installExtension(client.home)}\n`);
       process.stderr.write("Load this folder in chrome://extensions (Developer mode, Load unpacked). After an update, press Reload there.\n");

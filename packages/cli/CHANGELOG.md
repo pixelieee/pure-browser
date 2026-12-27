@@ -25,3 +25,5 @@
   user's word before the first step when one may be impossible to undo.
 - A routine learns from its runs: waits, looks and scrolls that were not needed are left out, and so are ids that are new
   every time. `routine mend` teaches a step the element that was used by hand, `routine restore` goes back one version.
+- `webhand teach <name> <url>` makes a routine of what the user does once in a tab. It is typed at a terminal, shows that it
+  records, and ends there.

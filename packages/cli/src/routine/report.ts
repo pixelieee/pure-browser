@@ -8,7 +8,7 @@ import { type Slot, piecesOf } from "./slot.js";
 import type { RunReport } from "./store.js";
 
 /** A text with its parameters in braces, quoted unless it is nothing but one. */
-function slot(value: Slot): string {
+export function slotText(value: Slot): string {
   if (value.kind === "parameter") return `{${value.parameter}}`;
   return JSON.stringify(
     piecesOf(value)
@@ -29,7 +29,7 @@ export function recordLine({ number, do: verb, value, element, dialog, result, p
 }
 
 /** One step, without its number. */
-function stepText(step: RoutineStep): string {
+export function stepText(step: RoutineStep): string {
   if (step.kind === "user") return `the user: ${step.why}`;
   const { do: verb, value, target, dialog, irreversible, page, origin } = step;
   const notes = [
@@ -39,10 +39,12 @@ function stepText(step: RoutineStep): string {
   ].filter(Boolean);
   const end = notes.length ? ` (${notes.join("; ")})` : "";
   if (dialog)
-    return `${value ? piecesOf(value).map((piece) => (piece.kind === "text" ? piece.text : "")) : verb} the ${dialog.type} ${slot(dialog.message)}${end}`;
-  const what = value ? ` ${slot(verb === "open" ? { kind: "joined", pieces: [{ kind: "text", text: origin }, ...piecesOf(value)] } : value)}` : "";
-  const beside = target?.beside ? ` near ${slot(target.beside.text)}` : "";
-  return `${verb}${what}${target ? ` on ${target.role} ${slot(target.name)}${beside}` : ""}${end}`;
+    return `${value ? piecesOf(value).map((piece) => (piece.kind === "text" ? piece.text : "")) : verb} the ${dialog.type} ${slotText(dialog.message)}${end}`;
+  const what = value
+    ? ` ${slotText(verb === "open" ? { kind: "joined", pieces: [{ kind: "text", text: origin }, ...piecesOf(value)] } : value)}`
+    : "";
+  const beside = target?.beside ? ` near ${slotText(target.beside.text)}` : "";
+  return `${verb}${what}${target ? ` on ${target.role} ${slotText(target.name)}${beside}` : ""}${end}`;
 }
 
 const sites = ({ current }: Routine) => [...new Set(current.plan.steps.flatMap((step) => (step.kind === "act" ? [step.origin] : [])))].join(", ");

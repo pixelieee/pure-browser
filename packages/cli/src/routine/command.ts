@@ -114,7 +114,7 @@ const PARAMS: Param[] = [
 export const ROUTINE: Command = {
   name: "routine",
   summary:
-    "Save what was done in this session as a routine, and repeat it with one call instead of step by step. Elements are found again by what they are; a run stops at the first step that is not there or does not work. See `list` before doing a task by hand.",
+    "Save what was done in this session as a routine, and repeat it with one call instead of step by step. Elements are found again by what they are; a run stops at the first step that is not there or does not work. See `list` before doing a task by hand: the user may have taught it.",
   params: PARAMS,
   waits: (args) => (args.do === "run" ? "session" : "none"),
   acts: true,
