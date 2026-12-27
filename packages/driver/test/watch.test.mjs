@@ -57,6 +57,64 @@ describe("watch", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHROME)
     assert.deepEqual(await until(2), [["click", "button Go now"], ["loaded"]]);
   });
 
+  test("no key and no click is lost on a page that takes long to read, and a text halts nothing", async () => {
+    const rows = Array.from({ length: 400 }, (_, row) => `<li>Row ${row} <button>Edit</button></li>`).join("");
+    await start(
+      `<label>First <input id=a></label><label>Last <input id=b></label><button id=s onclick="this.value++" value=0>Save</button><ul>${rows}</ul>`,
+    );
+    let halts = 0;
+    const off = connection.browser.transport.onEvent(({ sessionId, method }) => {
+      if (sessionId === page.sessionId && method === "Debugger.paused") halts++;
+    });
+    const at = await page.evaluate("(({ x, y }) => ({ x: x + 5, y: y + 5 }))(document.querySelector('#s').getBoundingClientRect())");
+    await page.evaluate("document.querySelector('#a').focus()");
+    // A hand does not wait until the page has answered.
+    const sent = [];
+    const send = (method, params) => sent.push(connection.browser.transport.send(page.sessionId, method, params));
+    const type = (text) => {
+      for (const key of text) send("Input.dispatchKeyEvent", { type: "keyDown", key, text: key });
+    };
+    type("ada");
+    send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    type("lovelace");
+    for (const type of ["mousePressed", "mouseReleased"]) send("Input.dispatchMouseEvent", { type, button: "left", clickCount: 1, ...at });
+    await Promise.all(sent);
+    assert.deepEqual(await until(3), [
+      ["text", "textbox First", "ada"],
+      ["text", "textbox Last", "lovelace"],
+      ["click", "button Save"],
+    ]);
+    off();
+    assert.deepEqual(await page.evaluate("[a.value, b.value, s.value]"), ["ada", "lovelace", "1"]);
+    assert.equal(halts, 1);
+  });
+
+  test("a name that has just changed is the new one, also in a shadow root", async () => {
+    await start(`<button id=n onclick="this.textContent = 'Add ' + ++window.n">Add 0</button><p></p><script>n = 0;
+      const root = document.querySelector('p').attachShadow({ mode: 'open' }); root.innerHTML = '<button>Mail 0</button>';
+      root.firstChild.onclick = ({ target }) => { target.textContent = 'Mail ' + ++n; };</script>`);
+    const spots = await page.evaluate(
+      "[document.querySelector('#n'), document.querySelector('p').shadowRoot.firstChild].map((one) => { const { x, y } = one.getBoundingClientRect(); return { x: x + 5, y: y + 5 }; })",
+    );
+    for (const spot of [spots[0], spots[0], spots[1], spots[1]])
+      for (const type of ["mousePressed", "mouseReleased"])
+        await connection.browser.transport.send(page.sessionId, "Input.dispatchMouseEvent", { type, button: "left", clickCount: 1, ...spot });
+    assert.deepEqual(
+      (await until(4)).map(([, name]) => name),
+      ["button Add 0", "button Add 1", "button Mail 0", "button Mail 3"],
+    );
+  });
+
+  test("a text is told as it was typed, also when the page changes it or takes the field away at once", async () => {
+    await start(`<button>Next</button><p><label>Sum <input onblur="this.value = '1,000'; this.parentElement.remove()"></label>`);
+    await actions.type(page, { target: "input", text: "1000" });
+    await actions.click(page, { target: "button" });
+    assert.deepEqual(await until(2), [
+      ["text", "textbox Sum", "1000"],
+      ["click", "button Next"],
+    ]);
+  });
+
   test("texts, choices and ticks", async () => {
     await start(`<label>Who <input></label><label id=l>Agree <input type=checkbox></label><select aria-label="Size"><option>Small<option>Large</select>
       <div role=switch tabindex=0 aria-checked=true aria-label="Mail" onclick="this.ariaChecked='false'">x</div><button>End</button>`);

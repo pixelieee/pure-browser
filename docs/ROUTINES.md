@@ -85,10 +85,12 @@ The page tells where the user did something; Chrome's accessibility tree tells w
 
 - A script in an isolated world hears clicks, input and Enter before the page does. The page can neither see nor call it.
   Only what Chrome marks as trusted counts.
-- At a click or Enter it halts the page for the few milliseconds that webhand needs to read the tree. So the element is
-  described as it was before the click, even if that click removes it or leaves the page.
-- A text is read when the typing rests, and before anything else that the user does, without a halt: the browser drops
-  keys that come during one. It is held in memory until the lesson ends, to find it again in names.
+- At a click or Enter it halts the page for a few milliseconds. So the element is described as it was before the click,
+  even if that click removes it or leaves the page. The browser drops keys and clicks that come during a halt, so the tree
+  is read before, whenever the page has not changed for 100 ms. On a page that never rests it is read during the halt,
+  which then takes longer: "go slowly" is meant for that.
+- A text is read when the typing rests, and before anything else that the user does, without a halt. It is held in memory until the lesson
+  ends, to find it again in names. In a field for secrets it is not read.
 - Double clicks, right clicks, dragging, and choosing with the arrow keys cannot be repeated by what they are; the lesson
   says so at once.
 

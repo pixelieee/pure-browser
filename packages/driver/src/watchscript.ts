@@ -1,6 +1,5 @@
 // The page side of watching a user: hears what they do before the page does. At a click or a key it halts the page, so that
-// the host can read what it was done to; a text it only tells, since input that comes during a halt is lost. It runs in an
-// isolated world, where the page can neither see nor call it, and counts only
+// the host can read what it was done to; a text it only tells, since input that comes during a halt is lost. It runs in an isolated world, where the page can neither see nor call it, and counts only
 // what Chrome marks as trusted: a click that a script makes is not the user's.
 
 /** What was heard: a step, or one of `elsewhere` (in a document of another origin) and `lost` (what cannot be repeated). */
@@ -9,22 +8,34 @@ export type HeardKind = "click" | "check" | "uncheck" | "select" | "text" | "upl
 /**
  * The script for documents of `origin`; in others it tells only that the user did something. Each halt is a call of `hold`:
  * its kind, the element, and a function that gives the text, which the host calls only for a field that is not secret.
- * `binding` is a function of this world that calls the host with the place in `told` of a text.
+ * `binding` is a function of this world that calls the host: with the place in `told` of a text, or with nothing when the
+ * page has changed.
  */
 export const watchScript = (origin: string, name: string, binding: string): string => `(() => {
-  const hold = (kind, target, value) => { debugger; };
+  // The host adds it when this script has begun, so it may still be missing for a moment.
+  const call = (text) => { const to = self[${JSON.stringify(binding)}]; if (to) to(text); return Boolean(to); };
+  const inShadow = (el) => el && el.getRootNode() !== document;
+  // Changes in a shadow root are not seen, so what is in one is always read anew.
+  const hold = (kind, target, value) => { if (inShadow(target)) call(''); debugger; };
   const told = self.told = [];
-  // The host adds the binding when this script has begun, so it may still be missing for a moment.
-  const tell = (kind, target, value) => {
-    const to = self[${JSON.stringify(binding)}];
-    if (to) to(String(told.push({ kind, target, value }) - 1)); else hold(kind, target, value);
-  };
+  const tell = (kind, target, value) => { if (inShadow(target)) call(''); if (!call(String(told.push({ kind, target, value }) - 1))) hold(kind, target, value); };
   const on = (type, hear) => addEventListener(type, (event) => { if (event.isTrusted) hear(event, event.composedPath().filter((one) => one.nodeType === 1)); }, true);
   if (self.origin !== ${JSON.stringify(origin)}) {
     let told = false;
     for (const type of ['click', 'keydown']) on(type, () => { if (!told) hold('elsewhere', undefined, () => self.origin); told = true; });
     return;
   }
+  // At once for the first change, then at most every 50 ms.
+  let resting = false, again = false;
+  const changed = () => {
+    again = resting;
+    if (resting) return;
+    resting = true;
+    call('');
+    setTimeout(() => { resting = false; if (again) changed(); }, 50);
+  };
+  new MutationObserver(changed).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+
   const tag = (el) => String(el.localName), role = (el) => el.getAttribute('role') || '';
   const textless = ['checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'file', 'hidden'];
   const isField = (el) => tag(el) === 'textarea' || (tag(el) === 'input' && !textless.includes(el.type)) || el.isContentEditable;
