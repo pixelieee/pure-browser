@@ -26,3 +26,5 @@
   and finds it again in another document: exactly one, or none.
 - `watch` tells what a user does by hand in a page, each thing with a description of its element. No key or click is lost
   because a large page takes long to read.
+- A snapshot with `diff` compares the whole page. It compared the first 500 lines, so a change further down was reported
+  as no change. `maxLines` limits only what is returned, the changes included.

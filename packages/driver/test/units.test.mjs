@@ -10,6 +10,7 @@ import {
   diffLines,
   keyEvents,
   parseChord,
+  cut,
   renderAXTree,
   toRequestEffect,
 } from "../dist/index.js";
@@ -260,7 +261,7 @@ describe("snapshot rendering", () => {
   ];
 
   test("interactive nodes get refs, labels and repeated text are dropped", () => {
-    const lines = renderAXTree(tree, { maxLines: 100, refFor: (id) => `e${id}` });
+    const lines = renderAXTree(tree, { refFor: (id) => `e${id}` });
     assert.deepEqual(lines, [
       '- heading "Shop" [level=1]',
       '- textbox "Quantity" [ref=e50] [required] value="2"',
@@ -274,21 +275,20 @@ describe("snapshot rendering", () => {
       ax("2", "button", "Avatar", { parentId: "1", backendDOMNodeId: 6, value: { value: "No file chosen" } }),
       ax("3", "button", "Save", { parentId: "1", backendDOMNodeId: 7 }),
     ];
-    assert.deepEqual(renderAXTree(nodes, { maxLines: 100, refFor: (id) => `e${id}` }), [
+    assert.deepEqual(renderAXTree(nodes, { refFor: (id) => `e${id}` }), [
       '- file "Avatar" [ref=e6] value="No file chosen"',
       '- button "Save" [ref=e7]',
     ]);
   });
 
   test("the line budget is stated, not silently applied", () => {
-    const lines = renderAXTree(tree, { maxLines: 1, refFor: (id) => `e${id}` });
-    assert.equal(lines.length, 2);
-    assert.match(lines[1], /more lines/);
+    assert.deepEqual(cut(["a", "b", "c"], 1, "lines"), ["a", "… 2 more lines"]);
+    assert.deepEqual(cut(["a", "b"], 2, "lines"), ["a", "b"]);
   });
 
   test("frame content is nested under its iframe", () => {
     const nodes = [ax("1", "RootWebArea", "", { childIds: ["2"] }), ax("2", "Iframe", "Payment", { parentId: "1", backendDOMNodeId: 9 })];
-    const lines = renderAXTree(nodes, { maxLines: 100, refFor: (id) => `e${id}`, frames: new Map([[9, ['- textbox "Card" [ref=e3]']]]) });
+    const lines = renderAXTree(nodes, { refFor: (id) => `e${id}`, frames: new Map([[9, ['- textbox "Card" [ref=e3]']]]) });
     assert.deepEqual(lines, ['- iframe "Payment"', '  - textbox "Card" [ref=e3]']);
   });
 

@@ -7,11 +7,11 @@ import { type FrameNodes, readFrames } from "./frames.js";
 import { type NetworkEntry, isWrite } from "./network.js";
 import type { Page } from "./page.js";
 import { INNER_TEXT } from "./pagescripts.js";
-import { diffLines, renderAXTree } from "./snapshot.js";
+import { cut, diffLines, renderAXTree } from "./snapshot.js";
 
 /** Options for snapshot. */
 export interface SnapshotArgs {
-  /** Line budget. Default 500. */
+  /** How many lines are returned, also of the changes. Default 500. The whole page is read and compared all the same. */
   maxLines?: number;
   /** Return only the lines that changed since the previous snapshot of this document. */
   diff?: boolean;
@@ -30,9 +30,9 @@ export interface SnapshotResult {
 }
 
 /** Renders one frame's tree with the frames inside it. */
-function render(page: Page, { sessionId, nodes, frames }: FrameNodes, maxLines: number): string[] {
-  const inside = new Map([...frames].map(([element, frame]) => [element, render(page, frame, maxLines)]));
-  return renderAXTree(nodes, { maxLines, refFor: (backendNodeId) => page.refs.refFor(sessionId, backendNodeId), frames: inside });
+function render(page: Page, { sessionId, nodes, frames }: FrameNodes): string[] {
+  const inside = new Map([...frames].map(([element, frame]) => [element, render(page, frame)]));
+  return renderAXTree(nodes, { refFor: (backendNodeId) => page.refs.refFor(sessionId, backendNodeId), frames: inside });
 }
 
 /** Takes an accessibility snapshot of the page. Interactive elements carry refs valid for this document epoch. */
@@ -49,27 +49,25 @@ export async function snapshot(page: Page, args: SnapshotArgs = {}): Promise<Sna
   page.lastFrames = frames;
   if (args.find !== undefined || args.interactive) {
     if (args.diff) throw new PureBrowserError("INVALID_INPUT", "--diff cannot be combined with --find or --interactive.");
-    // A filtered view: rendered whole, then filtered. It is not kept as the snapshot later diffs compare against.
+    // A filtered view is not kept as the snapshot later diffs compare against.
     const needle = args.find?.toLowerCase();
-    const all = render(page, frames, FILTER_LINES);
-    const picked = all
-      .filter((line) => !line.startsWith("- … "))
+    const picked = render(page, frames)
       .filter((line) => (!args.interactive || line.includes("[ref=")) && (needle === undefined || line.toLowerCase().includes(needle)))
       .map((line) => line.trimStart());
-    const lines = picked.length > maxLines ? [...picked.slice(0, maxLines), `- … ${picked.length - maxLines} more matching lines`] : picked;
+    const lines = cut(picked, maxLines, "matching lines");
     return { page: await page.state(), lines: lines.length ? lines : ["- (no matching lines)"] };
   }
-  const lines = render(page, frames, maxLines);
-  const trimmed = lines.length > maxLines + 1 ? [...lines.slice(0, maxLines), `- … ${lines.length - maxLines} more lines`] : lines;
+  const lines = render(page, frames);
+  const state = await page.state();
+  // Kept only once nothing can fail any more: else the changes up to here would never be told.
   const previous = page.lastSnapshot;
-  page.lastSnapshot = trimmed;
-  const result: SnapshotResult = { page: await page.state(), lines: trimmed };
-  if (args.diff && previous) result.changes = diffLines(previous, trimmed);
-  return result;
+  page.lastSnapshot = lines;
+  return {
+    page: state,
+    lines: cut(lines, maxLines, "lines (raise --max, or use --find or --interactive)"),
+    ...(args.diff && previous ? { changes: cut(diffLines(previous, lines), maxLines, "changed lines (take a snapshot)") } : {}),
+  };
 }
-
-/** How much of the page a filtered snapshot searches. */
-const FILTER_LINES = 20_000;
 
 /** Formats a snapshot as the text a model reads. `mark` wraps the part that the page wrote. */
 export function formatSnapshot(result: SnapshotResult, mark: (text: string) => string = (text) => text): string {

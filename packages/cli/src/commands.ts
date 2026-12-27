@@ -2,9 +2,9 @@
 // these.
 import { writeFile } from "node:fs/promises";
 import type { ActionReport, ErrorInfo } from "@pure-browser/protocol";
-import { type Page, PureBrowserError, actions, cancelled, observe } from "@pure-browser/driver";
+import { type Page, PureBrowserError, actions, cancelled, observe, toErrorInfo } from "@pure-browser/driver";
 import type { Args, Param } from "./args.js";
-import { formatError, formatPage, formatReport, pageContent } from "./format.js";
+import { type PageChanges, formatError, formatPage, formatReport, pageContent } from "./format.js";
 import { type Limits, admitFile, admitScript, admitUrl } from "./limits.js";
 import { ROUTINE } from "./routine/command.js";
 import { type Asked, type How, type Verb, aim, recorded } from "./routine/record.js";
@@ -92,11 +92,12 @@ function shown(report: ActionReport): ActionReport {
 async function reportAction(page: Page, args: Args, run: () => Promise<ActionReport>): Promise<Output> {
   const report = await run();
   if (effectsAblated()) return { text: "ok", data: report };
-  let changes: string[] | undefined;
+  let changes: PageChanges | undefined;
   if (args.diff !== false && page.lastSnapshot && !report.effects.navigation?.kind.startsWith("new") && !page.dialog && !page.closed) {
-    const after = await observe.snapshot(page, { diff: true }).catch(() => undefined);
-    changes = after?.changes?.slice(0, 60);
-    if (after?.changes && after.changes.length > 60) changes?.push(`… ${after.changes.length - 60} more changed lines (take a snapshot)`);
+    changes = await observe.snapshot(page, { diff: true, maxLines: 60 }).then(
+      (after) => after.changes,
+      (error: unknown) => ({ unread: toErrorInfo(error).message }),
+    );
   }
   return { text: formatReport(shown(report), changes, !ablated("advice")), data: changes ? { ...shown(report), changes } : shown(report) };
 }

@@ -31,3 +31,5 @@
   `WEBHAND_*`, and `~/.pure-browser` instead of `~/.webhand`. Nothing looks for the old names. To do once, if webhand was
   used here: `webhand stop`; rename `~/.webhand` to `~/.pure-browser`, which keeps the routines and the pairing; rename the
   variables and the MCP entry; `pure-browser extension`, and load the folder that it prints in chrome://extensions.
+- An action reports a change anywhere on the page, not only in the first 500 lines of the snapshot, and says so when the
+  page could not be read after it.

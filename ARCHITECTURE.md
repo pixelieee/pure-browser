@@ -94,7 +94,8 @@ before dispatch and reports what started after the mark:
 - `dialog`: an alert/confirm/prompt that opened. Input commands stop waiting as soon as one opens, because Chrome
   does not answer them until the dialog closes.
 - The CLI adds **page changes**: a diff of the accessibility snapshot against the last one, when the document is
-  the same. A validation message that appears after a click is in the click's own report.
+  the same. The whole page is compared, however many lines of a snapshot were shown. When the page cannot be read after
+  the action, the report says so. A validation message that appears after a click is in the click's own report.
 
 Settling waits for the main document's DOMContentLoaded and for no busy request for 400 ms, within a budget (3 s
 for actions, 10 s for navigation). Streams, images, media, fonts, beacons and prefetches never count as busy, nor

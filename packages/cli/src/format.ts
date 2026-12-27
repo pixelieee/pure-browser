@@ -56,15 +56,19 @@ export function formatEffects(effects: Effects | undefined, advice = true): stri
   return lines;
 }
 
+/** What an action changed on the page, line by line, or why the page could not be read after it. */
+export type PageChanges = string[] | { unread: string };
+
 /** An action whose input went in. Leads with "ok", or with "check" and a warning when the page does not hold what was asked for. */
-export function formatReport(report: ActionReport, changes?: string[], advice = true): string {
+export function formatReport(report: ActionReport, changes?: PageChanges, advice = true): string {
   const lines = [`${report.warning ? "check" : "ok"} · ${formatPage(report.page)} · ${report.settled ? "settled" : "still busy"} in ${report.ms} ms`];
   if (report.warning) lines.push(`warning: ${report.warning}`);
   lines.push(...formatEffects(report.effects, advice));
   if (report.result !== undefined)
     lines.push(typeof report.result === "string" ? `result:\n${pageContent(report.result)}` : `result: ${stringify(report.result)}`);
   if (changes) {
-    if (changes.length === 0) lines.push("page changes: none visible");
+    if (!Array.isArray(changes)) lines.push(`page changes: not known, the page could not be read: ${changes.unread} Take a snapshot.`);
+    else if (changes.length === 0) lines.push("page changes: none visible");
     else lines.push("page changes:", pageContent(changes.join("\n")));
   }
   return lines.join("\n");
