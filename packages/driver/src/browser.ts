@@ -1,6 +1,8 @@
 // Browser: the pages one pure-browser session owns in one browser, over one Transport. Pages get short ids (p1, p2,
 // ...) that never repeat within a session. Popups opened by an owned page are adopted automatically and show up in
-// the opener's action effects. Pages the session did not open are never touched.
+// the opener's action effects. A tab that the session did not open is touched only when the program that uses the
+// driver lends it (adoptPage), and is never closed: the session lets go of it. The same goes for its popups, since the
+// user may have opened them.
 import { PureBrowserError } from "./errors.js";
 import { Page } from "./page.js";
 import { RefCounter } from "./refs.js";
@@ -12,6 +14,10 @@ export class Browser {
   private currentId: string | undefined;
   private readonly pages = new Map<string, Page>();
   private readonly byTarget = new Map<string, Page>();
+  /** Target ids of the tabs that are lent. */
+  private readonly lent = new Set<string>();
+  /** Tabs that are being attached to, so that none is attached to twice. */
+  private readonly adopting = new Map<string, Promise<Page>>();
   private readonly unsubscribe: (() => void)[] = [];
 
   private constructor(
@@ -33,6 +39,14 @@ export class Browser {
   async newPage(): Promise<Page> {
     const target = await this.transport.openPage(this.group);
     return this.register(target);
+  }
+
+  /** Takes a tab that exists already, by the target id that the transport knows it by, and makes it current. It is only lent. */
+  async adoptPage(targetId: string): Promise<Page> {
+    if (!this.byTarget.has(targetId)) this.lent.add(targetId);
+    const page = await this.adopt(targetId);
+    this.currentId = page.id;
+    return page;
   }
 
   /** The page with the given id, or the current page. Throws NO_PAGE or PAGE_NOT_FOUND. */
@@ -64,19 +78,48 @@ export class Browser {
     return page;
   }
 
-  /** Closes one page. The next current page is the most recently opened remaining one. */
-  async closePage(id?: string): Promise<void> {
+  /**
+   * Ends one page: closes its tab, or lets go of it when it is lent. True when the tab was closed. The next current page
+   * is the most recently opened remaining one.
+   */
+  async closePage(id?: string): Promise<boolean> {
     const page = this.page(id);
-    await this.transport.closePage(page.targetId).catch(() => undefined);
-    this.forget(page, "closed by pure-browser");
+    const own = !this.lent.has(page.targetId);
+    await this.end(page);
+    this.forget(page, own ? "closed by pure-browser" : "given back by pure-browser");
+    return own;
   }
 
-  /** Closes every page this session owns and disconnects. */
+  /** Closes the pages that this session opened, lets go of those it was lent, and disconnects. */
   async close(): Promise<void> {
-    await Promise.all(this.list().map((page) => this.transport.closePage(page.targetId).catch(() => undefined)));
+    await Promise.all(this.list().map((page) => this.end(page)));
     for (const unsubscribe of this.unsubscribe) unsubscribe();
     for (const page of this.list()) this.forget(page, "the session ended");
     await this.transport.close();
+  }
+
+  private async end(page: Page): Promise<void> {
+    const ended = this.lent.has(page.targetId) ? this.transport.releasePage(page.targetId) : this.transport.closePage(page.targetId);
+    await ended.catch(() => undefined);
+  }
+
+  /** The page of a tab that exists already, attached to only once. */
+  private adopt(targetId: string): Promise<Page> {
+    const known = this.byTarget.get(targetId);
+    if (known) return Promise.resolve(known);
+    let adopting = this.adopting.get(targetId);
+    if (!adopting) {
+      adopting = this.transport
+        .adoptPage(targetId)
+        .then((target) => this.register(target))
+        .catch((error: unknown) => {
+          this.lent.delete(targetId);
+          throw error;
+        })
+        .finally(() => this.adopting.delete(targetId));
+      this.adopting.set(targetId, adopting);
+    }
+    return adopting;
   }
 
   private async register(target: { targetId: string; sessionId: string }): Promise<Page> {
@@ -91,7 +134,8 @@ export class Browser {
     const opener = this.byTarget.get(target.openerTargetId);
     if (!opener || this.byTarget.has(target.targetId)) return;
     try {
-      const page = await this.register(await this.transport.adoptPage(target.targetId));
+      if (this.lent.has(opener.targetId)) this.lent.add(target.targetId);
+      const page = await this.adopt(target.targetId);
       opener.recordOpened(page);
     } catch {
       // The popup closed before it could be adopted; there is nothing to report.
@@ -107,6 +151,7 @@ export class Browser {
     page.markClosed(reason);
     this.pages.delete(page.id);
     this.byTarget.delete(page.targetId);
+    this.lent.delete(page.targetId);
     if (this.currentId === page.id) this.currentId = [...this.pages.keys()].at(-1);
   }
 }

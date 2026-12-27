@@ -1,17 +1,19 @@
-// One entry point for the three ways to reach a browser: launch a dedicated Chrome, attach to a DevTools endpoint,
-// or wait for the pure-browser extension in the user's own Chrome.
+// One entry point for the ways to reach a browser: launch a dedicated Chrome, attach to a DevTools endpoint, wait for
+// the pure-browser extension in the user's own Chrome, or use the transport of a program that has a browser of its own.
 import { Browser } from "./browser.js";
 import { PureBrowserError } from "./errors.js";
 import { type LaunchOptions, launchChrome } from "./launch.js";
 import { RefCounter } from "./refs.js";
 import { connectCdp } from "./transport/cdp.js";
 import { listenForExtension } from "./transport/extension.js";
-import { CALL_MS } from "./transport/transport.js";
+import { CALL_MS, type Transport } from "./transport/transport.js";
 
 /** Where the browser is. `callMs` limits each call to it (default CALL_MS). */
 export type BrowserTarget = { callMs?: number } & (
   | ({ kind: "launch" } & LaunchOptions)
   | { kind: "cdp"; url: string }
+  /** A browser that the caller reaches itself. `open` is asked at every connection; the session closes what it gets. */
+  | { kind: "transport"; open: () => Promise<Transport>; describe: string }
   /** `token` reads the pairing token; it is asked at every connection, so that pairing needs no restart. */
   | { kind: "extension"; token?: () => Promise<string | undefined>; timeoutMs?: number; ports?: readonly number[] }
 );
@@ -19,7 +21,7 @@ export type BrowserTarget = { callMs?: number } & (
 /** A connected browser and what to do to let it go. */
 export interface Connection {
   browser: Browser;
-  /** Closes the session's pages, disconnects, and stops a launched Chrome. */
+  /** Closes the session's own pages, gives back the lent ones, disconnects, and stops a launched Chrome. */
   close(): Promise<void>;
   /** For diagnostics: how it is connected. */
   describe: string;
@@ -73,6 +75,10 @@ export async function connect(target: BrowserTarget, group = "pure-browser", ref
     const transport = await connectCdp(await browserWebSocketUrl(target.url), target.callMs);
     const browser = Browser.open(transport, group, refs);
     return { browser, describe: `DevTools endpoint ${target.url}`, close: () => browser.close() };
+  }
+  if (target.kind === "transport") {
+    const browser = Browser.open(await target.open(), group, refs);
+    return { browser, describe: target.describe, close: () => browser.close() };
   }
   const token = await target.token?.();
   if (!token)

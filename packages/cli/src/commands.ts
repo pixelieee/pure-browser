@@ -476,16 +476,16 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "close",
-    summary: "Close a page (default: the current one).",
+    summary: "Close a page (default: the current one). A tab that was lent to the session stays open; the session lets go of it.",
     params: [{ name: "id", type: "string", positional: true, description: "Page id." }],
     waits: (args) => (args.id ? "none" : "session"),
     run: async (session, args) => {
       const browser = await session.browser();
       const id = str(args, "id") ?? browser.current;
-      await browser.closePage(id);
+      const closed = await browser.closePage(id);
       return {
-        text: `closed ${id}${browser.current ? `; current: ${browser.current}` : "; no pages open"}`,
-        data: { closed: id, current: browser.current ?? null },
+        text: `${closed ? "closed" : "let go of"} ${id}${browser.current ? `; current: ${browser.current}` : "; no pages open"}`,
+        data: { [closed ? "closed" : "released"]: id, current: browser.current ?? null },
       };
     },
   },

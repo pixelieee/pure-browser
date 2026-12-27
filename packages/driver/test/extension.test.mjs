@@ -96,6 +96,11 @@ describe("ExtensionTransport", () => {
       );
       assert.deepEqual(requests[0].params, { url: "about:blank", group: "agent tabs", active: false });
 
+      await transport.releasePage("tab-7");
+      assert.equal(requests.at(-1).method, "tab.detach");
+      await assert.rejects(transport.send("tab-7", "Page.reload"), (error) => error.reason === "closed");
+      await transport.adoptPage("tab-7");
+
       const gone = new Promise((resolve) => transport.onPageGone((targetId, reason) => resolve([targetId, reason])));
       socket.send(JSON.stringify({ type: "tab_removed", tabId: 7 }));
       assert.deepEqual(await gone, ["tab-7", "the tab was closed"]);

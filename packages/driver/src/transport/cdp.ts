@@ -16,7 +16,6 @@ interface TargetInfo {
 
 /** A Transport over a DevTools WebSocket. Create it with connectCdp. */
 export class CdpTransport implements Transport {
-  readonly kind = "cdp" as const;
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
   private readonly events = new Set<(event: CdpEvent) => void>();
@@ -49,6 +48,11 @@ export class CdpTransport implements Transport {
 
   async closePage(targetId: string): Promise<void> {
     await this.send("", "Target.closeTarget", { targetId });
+  }
+
+  async releasePage(targetId: string): Promise<void> {
+    const sessionId = [...this.pageSessions].find(([, owned]) => owned === targetId)?.[0];
+    if (sessionId) await this.send("", "Target.detachFromTarget", { sessionId });
   }
 
   send<T = unknown>(sessionId: string, method: string, params: Record<string, unknown> = {}, timeoutMs = this.callMs): Promise<T> {

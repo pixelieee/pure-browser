@@ -16,4 +16,12 @@ await close();
 ```
 
 Transports: `CdpTransport` (a launched Chrome or any DevTools endpoint) and `ExtensionTransport` (the user's
-Chrome through the pure-browser extension). See [ARCHITECTURE.md](../../ARCHITECTURE.md).
+Chrome through the pure-browser extension). A program that has a browser of its own brings its own `Transport`, and lends
+tabs that it opened itself. A lent tab is never closed:
+
+```js
+const { browser, close } = await connect({ kind: "transport", open: async () => myTransport, describe: "my program" });
+const page = await browser.adoptPage(targetId); // The id that myTransport knows the tab by.
+```
+
+See [ARCHITECTURE.md](../../ARCHITECTURE.md).

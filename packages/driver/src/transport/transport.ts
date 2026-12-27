@@ -1,7 +1,8 @@
-// The Transport port: the only way the driver reaches a browser. Two adapters implement it: CdpTransport (a direct
+// The Transport port: the only way the driver reaches a browser. Two adapters here implement it: CdpTransport (a direct
 // DevTools WebSocket, for a Chrome that pure-browser launched or any --remote-debugging-port endpoint) and
-// ExtensionTransport (the pure-browser extension relaying chrome.debugger inside the user's own Chrome). Everything
-// above this file is written once and runs on both.
+// ExtensionTransport (the pure-browser extension relaying chrome.debugger inside the user's own Chrome). A program with
+// a browser of its own can bring another one (`kind: "transport"` in connect.ts). Everything above this file is written
+// once and runs on all of them, so it takes the ids of targets and sessions as they are.
 
 /** A DevTools protocol event, tagged with the session it came from. */
 export interface CdpEvent {
@@ -26,14 +27,14 @@ export interface OpenedTarget {
 
 /** A connection to one browser. Implementations own their socket and must reject pending calls when it closes. */
 export interface Transport {
-  /** "cdp" or "extension", for diagnostics. */
-  readonly kind: "cdp" | "extension";
   /** Opens a tab at about:blank in the given task group and attaches a session to it. */
   openPage(group: string): Promise<PageTarget>;
-  /** Attaches to a page that exists already (a popup reported by onPageOpened). */
+  /** Attaches to a page that exists already: a popup reported by onPageOpened, or a tab that is lent to the session. */
   adoptPage(targetId: string): Promise<PageTarget>;
   /** Closes a tab this transport opened or adopted. */
   closePage(targetId: string): Promise<void>;
+  /** Ends the session on a tab and leaves the tab open. */
+  releasePage(targetId: string): Promise<void>;
   /**
    * Sends one protocol command on a session, once, and resolves with its result. Rejects with TransportError when the
    * browser answers with an error ("protocol"), the connection or session goes away first ("closed"), or no answer

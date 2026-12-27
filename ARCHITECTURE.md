@@ -149,6 +149,7 @@ A file is data from outside: it is checked when it is read, and names are judged
 |---|---|---|
 | `launch` / `headed` | `CdpTransport` to a Chrome pure-browser starts with a temporary profile | CI, evaluation, agents kept away from the user's profile |
 | `cdp:<url>` | `CdpTransport` to an existing DevTools endpoint | a browser someone else started with a debugging port |
+| `kind: "transport"` (library only) | what the caller brings | a program with a browser of its own; it lends tabs with `Browser.adoptPage` |
 | `extension` | `ExtensionTransport`; the extension connects out to the host on `127.0.0.1:47290-47297` | the user's own Chrome with its logins |
 
 Since Chrome 136 the default profile ignores `--remote-debugging-port`, so the extension is the way into the user's

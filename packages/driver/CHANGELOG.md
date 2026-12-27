@@ -28,3 +28,7 @@
   because a large page takes long to read.
 - A snapshot with `diff` compares the whole page. It compared the first 500 lines, so a change further down was reported
   as no change. `maxLines` limits only what is returned, the changes included.
+- `connect` and the CLI's `Session` take a transport from outside: `{ kind: "transport", open, describe }`.
+- `Browser.adoptPage` takes a tab that exists already. Such a tab is lent: `closePage` and `close` let go of it and leave
+  it open, and the same goes for its popups. `closePage` says whether it closed the tab.
+- Breaking: `Transport` has `releasePage`, and no `kind`, which nothing used.

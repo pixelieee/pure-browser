@@ -43,7 +43,6 @@ const tabOf = (targetId: string) => {
 
 /** A Transport over one connected extension. Create it with listenForExtension. */
 export class ExtensionTransport implements Transport {
-  readonly kind = "extension" as const;
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
   private readonly routes = new Map<string, Route>();
@@ -79,6 +78,12 @@ export class ExtensionTransport implements Transport {
 
   async closePage(targetId: string): Promise<void> {
     await this.request("tab.close", { tabId: tabOf(targetId) });
+  }
+
+  async releasePage(targetId: string): Promise<void> {
+    const tabId = tabOf(targetId);
+    await this.request("tab.detach", { tabId });
+    this.dropTab(tabId, "the tab was given back");
   }
 
   send<T = unknown>(sessionId: string, method: string, params: Record<string, unknown> = {}, timeoutMs = this.callMs): Promise<T> {
