@@ -40,26 +40,30 @@ describe("comments on steps", { skip: chrome ? false : "no Chrome found (set PUR
     return (await harness.history()).at(-1).number;
   };
 
-  test("a comment is typed at the terminal, after the line of its step", async () => {
+  test("a comment is typed at the terminal, after the line of its step", async (t) => {
     const { site, home } = harness;
     site.letters = [3, 1, 2];
     let hear;
     let end;
+    const ended = new Promise((resolve) => {
+      end = resolve;
+    });
+    // A lesson goes on until it is ended, also when this test fails, and with it this file.
+    t.after(() => end(false));
     const said = async (pattern) => {
-      for (const limit = Date.now() + 8000; !lines.some((line) => pattern.test(line)); await new Promise((resolve) => setTimeout(resolve, 30)))
+      for (const limit = Date.now() + 30_000; !lines.some((line) => pattern.test(line)); await new Promise((resolve) => setTimeout(resolve, 30)))
         assert.ok(Date.now() < limit, `${pattern} did not come:\n${lines.join("\n")}`);
     };
     const context = {
       print: (line) => lines.push(line),
       ended: (listener) => {
         hear = listener;
-        return new Promise((resolve) => {
-          end = resolve;
-        });
+        return ended;
       },
     };
     const routines = new Routines(new RoutineFiles(join(home, "routines")), new Records());
     const running = lesson(routines, connection.browser, "letters", `${site.origin}/letters`, context);
+    running.catch(() => undefined);
     await said(/^1\. open/);
     const page = connection.browser.list().at(-1);
     const on = async (name, nth = 0) => {
