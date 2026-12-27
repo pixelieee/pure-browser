@@ -15,6 +15,7 @@ export type { NetworkListItem, ScreenshotResult, SnapshotArgs, SnapshotResult, W
 export { type DialogState, type ElementHandle, Page } from "./page.js";
 export { RefCounter, type RefTarget, RefTable } from "./refs.js";
 export { type AXNode, type RenderOptions, diffLines, renderAXTree } from "./snapshot.js";
+export { type Heard, type WatchOptions, outline, watch } from "./watch.js";
 export { CdpTransport, connectCdp } from "./transport/cdp.js";
 export { EXTENSION_ID, type ExtensionListener, ExtensionTransport, type ListenOptions, listenForExtension } from "./transport/extension.js";
 export { CALL_MS, type CdpEvent, type OpenedTarget, type PageTarget, type Transport, TransportError } from "./transport/transport.js";

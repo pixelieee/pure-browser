@@ -24,3 +24,4 @@
   second.
 - `elements` reads what can be acted on in all frames of a page, describes an element by what it is and what is around it,
   and finds it again in another document: exactly one, or none.
+- `watch` tells what a user does by hand in a page, each thing with a description of its element.

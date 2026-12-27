@@ -289,7 +289,7 @@ export class Page {
     return read.result.value;
   }
 
-  /** Calls a page function with `this` bound to an element. Bracketed [CODE] errors become WebhandErrors. */
+  /** Calls a page function, not an async one, with `this` bound to an element. Works while the page is halted. Bracketed [CODE] errors become WebhandErrors. */
   async callOn<T = unknown>(element: ElementHandle, functionDeclaration: string, args: unknown[] = []): Promise<T> {
     const objectId = await this.objectId(element);
     const read = await this.send<EvalResult>(element.sessionId, "Runtime.callFunctionOn", {
@@ -297,7 +297,6 @@ export class Page {
       functionDeclaration,
       arguments: args.map((value) => ({ value })),
       returnByValue: true,
-      awaitPromise: true,
     });
     if (read.exceptionDetails) {
       const message = describeException(read.exceptionDetails);
