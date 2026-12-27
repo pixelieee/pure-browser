@@ -3,6 +3,7 @@
 // dialogs, the network log, and where each frame sits in the top-level viewport.
 import type { PageState } from "@webhand/protocol";
 import { cancelled, WebhandError } from "./errors.js";
+import type { FrameNodes } from "./frames.js";
 import { isWrite, NetworkLog } from "./network.js";
 import { ACTIVE_ELEMENT } from "./pagescripts.js";
 import { type RefCounter, RefTable } from "./refs.js";
@@ -60,6 +61,8 @@ export class Page {
   readonly refs: RefTable;
   /** Snapshot lines from the last snapshot, for diffs. */
   lastSnapshot: string[] | undefined;
+  /** What the last snapshot was made from, to describe the elements that the caller saw in it. */
+  lastFrames: FrameNodes | undefined;
   url = "about:blank";
   private epochCounter = 0;
   private mainFrameId = "";
@@ -532,6 +535,7 @@ export class Page {
             this.epochCounter++;
             this.refs.setEpoch(this.epoch);
             this.lastSnapshot = undefined;
+            this.lastFrames = undefined;
           }
         } else if (!root && !frame.parentId) this.refs.dropSession(event.sessionId);
         break;

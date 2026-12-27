@@ -128,6 +128,18 @@ function prop(node: AXNode, name: string): unknown {
   return node.properties?.find((p) => p.name === name)?.value.value;
 }
 
+/** The parts of a node that the snapshot shows, whitespace collapsed. */
+export function readNode(node: AXNode): { role: string; name: string; prop(name: string): unknown } {
+  return { role: clean(node.role?.value), name: clean(node.name?.value), prop: (name) => prop(node, name) };
+}
+
+/** Whether a node gets a ref: a thing a user acts on, or anything else with a name that takes the focus. */
+export function isActionable(node: AXNode): boolean {
+  const { role, name } = readNode(node);
+  if (node.ignored || node.backendDOMNodeId === undefined) return false;
+  return INTERACTIVE.has(role) || (prop(node, "focusable") === true && name !== "" && !STRUCTURE.has(role) && role !== "RootWebArea");
+}
+
 /** The bracketed state flags of a node, in a fixed order. */
 function flags(node: AXNode, role: string): string[] {
   const out: string[] = [];

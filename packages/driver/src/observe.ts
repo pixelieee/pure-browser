@@ -3,10 +3,11 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { PageState } from "@webhand/protocol";
 import { WebhandError } from "./errors.js";
+import { type FrameNodes, readFrames } from "./frames.js";
 import { type NetworkEntry, isWrite } from "./network.js";
 import type { Page } from "./page.js";
 import { INNER_TEXT } from "./pagescripts.js";
-import { type AXNode, diffLines, renderAXTree } from "./snapshot.js";
+import { diffLines, renderAXTree } from "./snapshot.js";
 
 /** Options for snapshot. */
 export interface SnapshotArgs {
@@ -28,58 +29,10 @@ export interface SnapshotResult {
   changes?: string[];
 }
 
-interface FrameTree {
-  frame: { id: string; url: string };
-  childFrames?: FrameTree[];
-}
-
-const MAX_FRAME_DEPTH = 6;
-
-/**
- * Renders the frames of one session: the session's main frame (or a same-process subframe), every same-process
- * subframe inside it, and every out-of-process frame whose iframe element lives in this session.
- */
-async function sessionLines(page: Page, sessionId: string, maxLines: number, depth: number): Promise<string[]> {
-  // Out-of-process frames hosted by this session, keyed by their iframe element. Chrome does not list them in the
-  // session's own frame tree, so they come from the page's child sessions.
-  const outOfProcess = new Map<number, string[]>();
-  if (depth < MAX_FRAME_DEPTH) {
-    for (const child of page.childFrames(sessionId)) {
-      try {
-        const { backendNodeId } = await page.send<{ backendNodeId: number }>(sessionId, "DOM.getFrameOwner", { frameId: child.frameId });
-        outOfProcess.set(backendNodeId, await sessionLines(page, child.sessionId, maxLines, depth + 1));
-      } catch {
-        // A frame that is gone or not yet loaded is shown without content.
-      }
-    }
-  }
-  const { frameTree } = await page.send<{ frameTree: FrameTree }>(sessionId, "Page.getFrameTree");
-  return frameLines(page, sessionId, frameTree, true, maxLines, depth, outOfProcess);
-}
-
-/** Renders one same-process frame and, recursively, the same-process frames inside it. */
-async function frameLines(
-  page: Page,
-  sessionId: string,
-  tree: FrameTree,
-  isMain: boolean,
-  maxLines: number,
-  depth: number,
-  outOfProcess: Map<number, string[]>,
-): Promise<string[]> {
-  const { nodes } = await page.send<{ nodes: AXNode[] }>(sessionId, "Accessibility.getFullAXTree", isMain ? {} : { frameId: tree.frame.id });
-  const frames = new Map(outOfProcess);
-  if (depth < MAX_FRAME_DEPTH) {
-    for (const child of tree.childFrames ?? []) {
-      try {
-        const { backendNodeId } = await page.send<{ backendNodeId: number }>(sessionId, "DOM.getFrameOwner", { frameId: child.frame.id });
-        frames.set(backendNodeId, await frameLines(page, sessionId, child, false, maxLines, depth + 1, outOfProcess));
-      } catch {
-        // As above.
-      }
-    }
-  }
-  return renderAXTree(nodes, { maxLines, refFor: (backendNodeId) => page.refs.refFor(sessionId, backendNodeId), frames });
+/** Renders one frame's tree with the frames inside it. */
+function render(page: Page, { sessionId, nodes, frames }: FrameNodes, maxLines: number): string[] {
+  const inside = new Map([...frames].map(([element, frame]) => [element, render(page, frame, maxLines)]));
+  return renderAXTree(nodes, { maxLines, refFor: (backendNodeId) => page.refs.refFor(sessionId, backendNodeId), frames: inside });
 }
 
 /** Takes an accessibility snapshot of the page. Interactive elements carry refs valid for this document epoch. */
@@ -92,11 +45,13 @@ export async function snapshot(page: Page, args: SnapshotArgs = {}): Promise<Sna
   }
   const maxLines = args.maxLines ?? 500;
   page.refs.setEpoch(page.epoch);
+  const frames = await readFrames(page);
+  page.lastFrames = frames;
   if (args.find !== undefined || args.interactive) {
     if (args.diff) throw new WebhandError("INVALID_INPUT", "--diff cannot be combined with --find or --interactive.");
     // A filtered view: rendered whole, then filtered. It is not kept as the snapshot later diffs compare against.
     const needle = args.find?.toLowerCase();
-    const all = await sessionLines(page, page.sessionId, FILTER_LINES, 0);
+    const all = render(page, frames, FILTER_LINES);
     const picked = all
       .filter((line) => !line.startsWith("- … "))
       .filter((line) => (!args.interactive || line.includes("[ref=")) && (needle === undefined || line.toLowerCase().includes(needle)))
@@ -104,7 +59,7 @@ export async function snapshot(page: Page, args: SnapshotArgs = {}): Promise<Sna
     const lines = picked.length > maxLines ? [...picked.slice(0, maxLines), `- … ${picked.length - maxLines} more matching lines`] : picked;
     return { page: await page.state(), lines: lines.length ? lines : ["- (no matching lines)"] };
   }
-  const lines = await sessionLines(page, page.sessionId, maxLines, 0);
+  const lines = render(page, frames, maxLines);
   const trimmed = lines.length > maxLines + 1 ? [...lines.slice(0, maxLines), `- … ${lines.length - maxLines} more lines`] : lines;
   const previous = page.lastSnapshot;
   page.lastSnapshot = trimmed;

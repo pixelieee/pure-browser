@@ -78,6 +78,16 @@ export const HIT_POINT = `function () {
   throw new Error('[TARGET_NOT_INTERACTABLE] No point of the element can receive a click.');
 }`;
 
+/**
+ * The element's test id or id, and whether it takes a password, a one-time code or a payment card (as far as its type and
+ * autocomplete say so).
+ */
+export const IDENTITY = `function () {
+  const attribute = ['data-testid', 'data-test-id', 'data-test', 'data-cy', 'data-qa', 'id'].find((name) => this.getAttribute && this.getAttribute(name));
+  return { ...(attribute ? { id: attribute + '=' + this.getAttribute(attribute) } : {}),
+    secret: this.type === 'password' || /password|passcode|one-time-code|cc-(number|csc|exp)/i.test(String(this.autocomplete || '')) };
+}`;
+
 /** What kind of text control the element is: input, textarea, contenteditable, select or none. */
 export const EDIT_INFO = `function () {
   const el = this, tag = String(el.tagName || '').toLowerCase(), type = String(el.type || '').toLowerCase();

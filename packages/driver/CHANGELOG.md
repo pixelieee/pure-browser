@@ -22,3 +22,5 @@
   click is refused.
 - A click no longer waits for the page to draw a frame before it presses. In a tab that is not in front that took up to a
   second.
+- `elements` reads what can be acted on in all frames of a page, describes an element by what it is and what is around it,
+  and finds it again in another document: exactly one, or none.
