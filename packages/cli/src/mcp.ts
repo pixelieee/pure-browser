@@ -74,7 +74,7 @@ export async function serveMcp(options: ClientOptions, limits: Limits, version: 
           content.push({ type: "text", text: result.ok ? result.output.text : errorText(result.error) });
           if (!result.ok) return reply(id, { content, isError: true });
           if (result.output.image) content.push({ type: "image", data: result.output.image.data, mimeType: result.output.image.mime });
-          return reply(id, { content });
+          return reply(id, { content, ...(result.output.failed ? { isError: true } : {}) });
         } catch (error) {
           if (cancel.signal.aborted) return; // A cancelled request gets no answer; the daemon stops the command.
           return reply(id, { content: [{ type: "text", text: errorText(toErrorInfo(error)) }], isError: true });

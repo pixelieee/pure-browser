@@ -40,11 +40,12 @@ export async function startHarness() {
     for (const [command, on, args] of steps) await ok(command, on === undefined ? args : { target: await refOf(...[on].flat()), ...args });
     return (await history()).filter(({ number }) => number > first).map(({ number }) => number);
   };
+  const run = (name, parameters, more = {}) => ok("routine", { do: "run", name, parameters, ...more });
   const file = (name) => join(home, "routines", `routine-${name}.json`);
   const close = async () => {
     await daemon.stop();
     await site.close();
     await rm(home, { recursive: true, force: true });
   };
-  return { home, site, call, ok, refused, refOf, history, agent, file, close };
+  return { home, daemon, site, call, ok, refused, refOf, history, agent, run, file, close };
 }

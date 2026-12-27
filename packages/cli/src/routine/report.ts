@@ -1,7 +1,10 @@
 // What an agent reads about routines. Names of elements and texts of dialogs come from websites, so they are quoted.
+import { formatEffects } from "../format.js";
 import type { ActionRecord } from "./record.js";
+import type { Done, ReplayOptions, Stop } from "./replay.js";
 import type { Change, Routine, RoutineStep } from "./routine.js";
 import { type Slot, piecesOf } from "./slot.js";
+import type { RunReport } from "./store.js";
 
 /** A text with its parameters in braces, quoted unless it is nothing but one. */
 function slot(value: Slot): string {
@@ -61,4 +64,48 @@ export function routineReport(routine: Routine): string {
     ...(current.changes.length ? ["This version differs from the one before:", ...indented(current.changes)] : []),
     ...(before.length ? [`Older versions: ${before.map((version) => version.number).join(", ")}.`] : []),
   ].join("\n");
+}
+
+/** What a step sent and opened, on its line. */
+function causes({ writes, opened }: Done): string {
+  const sent = formatEffects({ writes, opened: [], reads: 0 });
+  return [...sent, ...(opened.length ? [`opened: ${opened.join(", ")}`] : [])].map((line) => `\n   ${line}`).join("");
+}
+
+/** The report of a run: a line for each step, what each sent, and what to do about the one that it stopped at. */
+export function runReport({ routine, version, replay }: RunReport, options: ReplayOptions): string {
+  const { steps } = version.plan;
+  const { stop, done, looks, ms, page } = replay;
+  const count = `${done.length} step${done.length === 1 ? "" : "s"}`;
+  const lines = [
+    stop
+      ? `${routine.name}: stopped at step ${stop.step} of ${steps.length}`
+      : `${routine.name}: done, ${count}, ${looks} looks, ${(ms / 1000).toFixed(1)} s`,
+  ];
+  const line = (number: number) => `${number}. ${stepText(steps[number - 1] as RoutineStep)}`;
+  for (const one of done) lines.push(`${line(one.step)}: ${one.step === stop?.step ? "sent" : "done"}${causes(one)}`);
+  if (stop) {
+    if (stop.steps) lines.push(...stop.steps.map(line), stop.note);
+    else lines.push(done.some((one) => one.step === stop.step) ? `   ${stop.note}` : `${line(stop.step)}: ${stop.note}`);
+    lines.push(`next: ${after(stop, options)}`);
+  }
+  if (page && !page.closed) lines.push(`page: ${page.id} ${page.url}`);
+  return lines.join("\n");
+}
+
+/** What to do after a stop. */
+function after({ why, step, steps }: Stop, options: ReplayOptions): string {
+  const onFrom = (number: number) => `run it again with \`from: ${number}\``;
+  switch (why) {
+    case "irreversible":
+      return `if the user has asked for exactly this, ${options.from > 1 ? onFrom(options.from) : "run it again"} with \`irreversible: [${steps?.join(", ")}]\`; otherwise ask them first.`;
+    case "user":
+      return `ask the user to do it, then ${onFrom(step + 1)}.`;
+    case "dialog":
+      return `read what it asks. Answer it with \`dialog\`, or ask the user, then see where the page is and go on with \`from\`.`;
+    case "not_found":
+      return `take a snapshot. If another element does this step now, use it, then ${onFrom(step + 1)}.`;
+    default:
+      return "look at the page before anything is repeated. The steps after this one were not tried; `from` goes on at the one you name.";
+  }
 }

@@ -1,8 +1,16 @@
-// What can be done with routines: make one from what was done, and look at it. Joins the records and the files.
+// What can be done with routines: make one from what was done, and repeat it. Joins the records, the files and the run.
 import type { RoutineFiles } from "./file.js";
 import type { ActionRecord, Records } from "./record.js";
-import { type Plan, type Routine, notRoutine, toPlan } from "./routine.js";
+import { type Replay, type ReplayContext, type ReplayOptions, replay } from "./replay.js";
+import { type Plan, type Routine, type Version, notRoutine, toPlan } from "./routine.js";
 import type { Values } from "./slot.js";
+
+/** What came of a run. */
+export interface RunReport {
+  routine: Routine;
+  version: Version;
+  replay: Replay;
+}
 
 const KEPT_VERSIONS = 5;
 
@@ -45,6 +53,19 @@ export class Routines {
       : { format: 1, name, current: { number: 1, changes: [], plan }, before: [] };
     await this.files.write(routine);
     return routine;
+  }
+
+  /** Repeats a routine. Throws INVALID_INPUT when its parameters are not given, NOT_ALLOWED when the caller may not do a step. */
+  async run(name: string, options: ReplayOptions, context: Omit<ReplayContext, "records">): Promise<RunReport> {
+    const routine = await this.get(name);
+    const version = routine.current;
+    const { parameters, steps } = version.plan;
+    const missing = parameters.filter((parameter) => options.values[parameter] === undefined);
+    if (missing.length) throw notRoutine(`Say in \`parameters\` what this is now: ${missing.join(", ")}.`);
+    const unknown = Object.keys(options.values).find((parameter) => !parameters.includes(parameter));
+    if (unknown !== undefined) throw notRoutine(`It has no parameter ${JSON.stringify(unknown)}. It has: ${parameters.join(", ") || "none"}.`);
+    if (options.from < 1 || options.from > steps.length) throw notRoutine(`It has the steps 1 to ${steps.length}.`);
+    return { routine, version, replay: await replay({ ...context, records: this.records }, version.plan, options) };
   }
 
   private record(number: number): ActionRecord {

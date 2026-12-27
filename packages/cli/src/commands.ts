@@ -14,6 +14,8 @@ export interface Output {
   text: string;
   data: unknown;
   image?: { data: string; mime: string };
+  /** It did not get to its end, and the text says how far it came: a routine that stopped. */
+  failed?: true;
 }
 
 /** One command. */
@@ -27,8 +29,8 @@ export interface Command {
   waits?: (args: Args) => Waits;
   /** True when it can change a page, so that its outcome matters even to a caller that stopped waiting. */
   acts?: boolean;
-  /** `signal` aborts when the caller stopped waiting. The page held for the command knows it already. */
-  run(session: Session, args: Args, signal?: AbortSignal): Promise<Output>;
+  /** `signal` aborts when the caller stopped waiting. The page held for the command knows it already. `limits` are the caller's. */
+  run(session: Session, args: Args, signal?: AbortSignal, limits?: Limits): Promise<Output>;
 }
 
 const PAGE: Param = { name: "page", type: "string", description: "Page id (p1, p2, ...). Default: the current page." };

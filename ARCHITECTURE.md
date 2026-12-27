@@ -128,11 +128,12 @@ The design is in [docs/ROUTINES.md](docs/ROUTINES.md). The code is in `packages/
 | `record` | Records what an action was asked to do, on which element, and what it caused. In memory, for each session. |
 | `routine`, `slot` | What a routine is, and how records become one; texts with parameters in them. |
 | `secrets`, `risk` | What must not be kept; what may be impossible to undo. Both by words, so both are guesses on the careful side. |
+| `replay`, `perform` | Repeats a plan step by step, each through the same actions as a command. |
 | `file`, `store` | One file for each routine in `~/.webhand/routines`; what can be done with them. |
 | `command`, `report` | The `routine` command, and its words. |
 
 Every action that goes through the registry is recorded, so a routine can be made after the fact. `eval` is not recorded.
-A file is data from outside: it is checked when it is read.
+A file is data from outside: it is checked when it is read, and names are judged again when it runs.
 
 ## Reaching Chrome
 

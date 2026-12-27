@@ -171,7 +171,7 @@ async function main(argv: string[]): Promise<number> {
       } else {
         process.stdout.write(`${[...(result.notes ?? []), result.ok ? result.output.text : errorText(result.error)].join("\n\n")}\n`);
       }
-      return result.ok ? EXIT.ok : EXIT.failed;
+      return result.ok && !result.output.failed ? EXIT.ok : EXIT.failed;
     }
   }
 }

@@ -95,11 +95,41 @@ the configuration above):
 | `wait --text/--gone/--selector/--url/--idle` | Wait for a condition. |
 | `text`, `screenshot`, `eval` | Read text, capture pixels, run JavaScript (its effects are reported too; off unless you allow it). |
 | `network [--writes]`, `body <id>` | The page's requests; the body of one. |
+| `routine save\|run\|list\|show\|history` | Repeat what worked once with one call; see below. |
 | `tabs`, `tab <id>`, `close`, `back`, `forward`, `reload`, `status` | Pages and history. |
 
 A target is a ref from the last snapshot (`e12`) or a CSS selector that matches exactly one element.
 `--session <name>` runs independent sessions side by side; each has its own daemon and browser. A daemon exits
 after 30 idle minutes; `webhand stop` ends it now, and kills it with its browser if it no longer answers.
+
+## Routines
+
+A task that worked once can be saved and repeated with one call:
+
+```
+$ webhand routine history
+1. open "https://crm.example.test/people/new": ok (p1)
+2. fill "Ada Moss" on textbox "Name": ok (p1)
+3. click on button "Save": ok (p1)
+$ webhand routine save add-person --parameters who="Ada Moss"
+$ webhand routine run add-person --parameters who="Bo Lind"
+add-person: done, 3 steps, 2 looks, 1.9 s
+1. open "https://crm.example.test/people/new": done
+2. fill {who} on textbox "Name": done
+3. click on button "Save": done
+   write: POST https://crm.example.test/people -> 303 [71444.9]
+```
+
+- The file (`~/.webhand/routines`) has the names of parameters, not their texts. Passwords, codes and card numbers are never
+  kept: such a field is a step for you, where every run stops. Texts and addresses that look like a key or a token are
+  refused.
+- Elements are found again by role, name and what is around them, never by position. A run stops at the first one that is
+  not there exactly once, and also when a server refuses what a step sends, when an unexpected dialog opens, or when the
+  page is at another origin.
+- A routine gives no permission. The limits above count at every run, and steps that may be impossible to undo need your
+  word every time, before the first step.
+
+[docs/ROUTINES.md](docs/ROUTINES.md) has the reasons, and what is the same as in deskhand.
 
 ## How it is built
 

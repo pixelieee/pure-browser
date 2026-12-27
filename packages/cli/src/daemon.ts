@@ -111,11 +111,12 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonHandle> {
       try {
         const command = findCommand(String(body.command));
         const given = validate(body.args ?? {}, command.params);
-        const args = (await command.admit?.(given, limitsOf(body.limits))) ?? given;
+        const limits = limitsOf(body.limits);
+        const args = (await command.admit?.(given, limits)) ?? given;
         acts = command.acts ?? false;
         const takesPage = command.params.some((param) => param.name === "page");
         const output = await session.run(
-          (page) => command.run(session, takesPage && page !== undefined ? { ...args, page } : args, gone.signal),
+          (page) => command.run(session, takesPage && page !== undefined ? { ...args, page } : args, gone.signal, limits),
           command.waits?.(args),
           args.page as string | undefined,
           gone.signal,

@@ -2,7 +2,9 @@
 // verb takes.
 import type { Args, Param } from "../args.js";
 import type { Command, Output } from "../commands.js";
-import { recordLine, routineList, routineReport } from "./report.js";
+import type { Limits } from "../limits.js";
+import type { Session } from "../session.js";
+import { recordLine, routineList, routineReport, runReport } from "./report.js";
 import { type Routine, notRoutine } from "./routine.js";
 import type { Values } from "./slot.js";
 import type { Routines } from "./store.js";
@@ -11,7 +13,7 @@ interface Deed {
   /** Its arguments besides `do`; the first ones are required. */
   takes: readonly string[];
   required: number;
-  run(routines: Routines, args: Args): Promise<Output>;
+  run(routines: Routines, args: Args, session: Session, limits: Limits, signal?: AbortSignal): Promise<Output>;
 }
 
 const told = (text: string, data: unknown): Output => ({ text, data });
@@ -41,6 +43,24 @@ const DEEDS: Record<string, Deed> = {
       return shown(await routines.save(nameOf(args), steps, parameters, irreversible), "Saved. ");
     },
   },
+  run: {
+    takes: ["name", "parameters", "page", "from", "irreversible"],
+    required: 1,
+    run: async (routines, args, session, limits, signal) => {
+      const {
+        parameters = {},
+        irreversible = [],
+        from = 1,
+        page,
+      } = args as { parameters?: Values; irreversible?: number[]; from?: number; page?: string };
+      const options = { values: parameters, irreversible, from, ...(page === undefined ? {} : { page }) };
+      const context = { browser: await session.browser(), limits, ...(signal ? { signal } : {}) };
+      const report = await routines.run(nameOf(args), options, context);
+      const { done, stop, looks, ms } = report.replay;
+      const data = { done: done.map(({ step, record, writes }) => ({ step, result: record.result, writes })), ...(stop ? { stop } : {}), looks, ms };
+      return { ...told(runReport(report, options), data), ...(stop ? { failed: true } : {}) };
+    },
+  },
 };
 
 const PARAMS: Param[] = [
@@ -50,35 +70,40 @@ const PARAMS: Param[] = [
     positional: true,
     required: true,
     enum: Object.keys(DEEDS),
-    description: "history: the actions of this session with their numbers. save: make a routine of them. list, show: the routines.",
+    description: "history: the actions of this session with their numbers. save: make a routine of them. list, show: the routines. run: repeat one.",
   },
   { name: "name", type: "string", positional: true, description: "The routine: small letters, digits and hyphens." },
   { name: "steps", type: "numbers", description: "save: the numbers of the actions, in order. Without it, all that worked." },
   {
     name: "parameters",
     type: "texts",
-    description: "save: names for the texts that change from run to run, with the text used now, such as who=Ada.",
+    description: "save: names for the texts that change from run to run, with the text used now, such as who=Ada. run: what they are this time.",
   },
+  { name: "page", type: "string", description: "run: the page to begin in. Default: the current page." },
+  { name: "from", type: "number", description: "run: the step to go on from after a stop." },
   {
     name: "irreversible",
     type: "numbers",
-    description: "save: actions that may not be possible to undo, besides those that webhand finds itself.",
+    description:
+      "run: steps that may not be possible to undo and that the user wants done in this run. save: actions to ask about at every run, besides those that webhand finds itself.",
   },
 ];
 
 /** The command as the registry has it. */
 export const ROUTINE: Command = {
   name: "routine",
-  summary: "Save what was done in this session as a routine: its steps, with names for the texts that change.",
+  summary:
+    "Save what was done in this session as a routine, and repeat it with one call instead of step by step. Elements are found again by what they are; a run stops at the first step that is not there or does not work. See `list` before doing a task by hand.",
   params: PARAMS,
-  waits: () => "none",
-  run: async (session, args) => {
+  waits: (args) => (args.do === "run" ? "session" : "none"),
+  acts: true,
+  run: async (session, args, signal, limits) => {
     const verb = String(args.do);
     const { takes, required, run } = DEEDS[verb] as Deed;
     const missing = takes.slice(0, required).find((name) => args[name] === undefined);
     if (missing) throw notRoutine(`\`${verb}\` needs \`${missing}\`.`);
     const extra = Object.keys(args).find((name) => name !== "do" && !takes.includes(name));
     if (extra) throw notRoutine(`\`${verb}\` does not take \`${extra}\`.`);
-    return run(session.routines, args);
+    return run(session.routines, args, session, limits ?? { allow: [] }, signal);
   },
 };
