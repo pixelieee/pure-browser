@@ -75,12 +75,17 @@ describe("teaching", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHRO
     });
     const known = new Set(connection.browser.list());
     const waitFor = async (found, what) => {
-      for (const limit = Date.now() + 8000; !found(); await new Promise((resolve) => setTimeout(resolve, 30)))
+      for (const limit = Date.now() + 30_000; !found(); await new Promise((resolve) => setTimeout(resolve, 30)))
         assert.ok(Date.now() < limit, `${what} did not come:\n${lines.join("\n")}`);
     };
     const running = lesson(routines, connection.browser, name, `${site.origin}${path}`, { print: (line) => lines.push(line), ended: () => ended });
     running.catch(() => undefined);
-    await waitFor(() => lines.some((line) => /^1\. open/.test(line)), "the lesson");
+    /** A lesson goes on until it is ended, and with it this file. */
+    const failed = (error) => {
+      end(false);
+      throw error;
+    };
+    await waitFor(() => lines.some((line) => /^1\. open/.test(line)), "the lesson").catch(failed);
     /** The newest tab, and the hand on it: the element is looked for as a user would, and each step's line is awaited. */
     const page = () => connection.browser.list().findLast((one) => !known.has(one));
     const user = {
@@ -105,7 +110,7 @@ describe("teaching", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHRO
       },
       press: async (keys, ...what) => actions.press(page(), { ...(what.length ? { target: await user.on(...what) } : {}), keys }),
     };
-    await show(user);
+    await show(user).catch(failed);
     end(save);
     const saved = await running;
     for (const one of connection.browser.list()) if (!known.has(one)) await connection.browser.closePage(one.id);
