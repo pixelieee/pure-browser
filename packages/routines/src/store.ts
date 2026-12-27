@@ -2,11 +2,13 @@
 // back a version. Joins the records, the files, the run and what is learned from it.
 import { isDeepStrictEqual } from "node:util";
 import type { RoutineFiles } from "./file.js";
-import { type Learned, learn, mend, overwrite, restore, versionToRun } from "./improve.js";
+import { type Learned, comment, learn, mend, overwrite, restore, versionToRun } from "./improve.js";
 import type { ActionRecord, Records } from "./record.js";
-import { type Replay, type ReplayContext, type ReplayOptions, replay } from "./replay.js";
-import { type Plan, type Routine, type Run, type Version, notRoutine, toPlan } from "./routine.js";
-import type { Values } from "./slot.js";
+import { replay } from "./replay.js";
+import { type Plan, type Routine, type Run, type Version, needed, notRoutine, toPlan } from "./routine.js";
+import type { Replay, ReplayContext, ReplayOptions } from "./run.js";
+import { SECRET_COMMENT, secretText } from "./secrets.js";
+import { type Values, toSlot } from "./slot.js";
 
 /** What came of a run. */
 export interface RunReport {
@@ -21,10 +23,20 @@ export interface RunReport {
 /** Whether a run says something about the routine, and not only about what the user wants or where the page was. */
 const tells = ({ stop }: Replay): boolean => !stop || stop.why === "not_found" || stop.why === "failed";
 
+/** A run that stopped at a step that is somebody else's, and that the next one can go on with. */
+interface Halted {
+  version: Version;
+  /** The step after it. */
+  next: number;
+  /** What the run has shown so far. */
+  so: Pick<Replay, "learned" | "looks" | "ms">;
+}
+
 /** The routines of one user, and the actions of one session that they can be made of. */
 export class Routines {
   /** What the parameters were in the last run of each routine, in memory only. */
   private readonly lastValues = new Map<string, Values>();
+  private readonly halted = new Map<string, Halted>();
 
   constructor(
     readonly files: RoutineFiles,
@@ -65,11 +77,13 @@ export class Routines {
   /** Repeats a routine. Throws INVALID_INPUT when its parameters are not given, NOT_ALLOWED when the caller may not do a step. */
   async run(name: string, options: ReplayOptions, context: Omit<ReplayContext, "records">): Promise<RunReport> {
     const routine = await this.get(name);
-    // Only a run from the beginning can show that a change holds.
-    const partial = options.from > 1;
+    // Only a run from the beginning can show that a change holds. One that goes on after somebody else's step is part of it.
+    const halted = this.halted.get(name);
+    const before = halted?.next === options.from && isDeepStrictEqual(halted.version, versionToRun(routine)) ? halted.so : undefined;
+    const partial = options.from > 1 && !before;
     const version = partial ? routine.current : versionToRun(routine);
     const { parameters, steps } = version.plan;
-    const missing = parameters.filter((parameter) => options.values[parameter] === undefined);
+    const missing = needed(version.plan).filter((parameter) => options.values[parameter] === undefined);
     if (missing.length) throw notRoutine(`Say in \`parameters\` what this is now: ${missing.join(", ")}.`);
     const unknown = Object.keys(options.values).find((parameter) => !parameters.includes(parameter));
     if (unknown !== undefined) throw notRoutine(`It has no parameter ${JSON.stringify(unknown)}. It has: ${parameters.join(", ") || "none"}.`);
@@ -77,9 +91,21 @@ export class Routines {
     this.lastValues.set(name, options.values);
     const result = await replay({ ...context, records: this.records }, version.plan, options);
     const report = { routine, version, replay: result, learned: {} };
-    if (partial || !tells(result)) return report;
-    const { looks, ms, stop } = result;
-    const run: Run = { at: new Date().toISOString(), version: version.number, done: !stop, looks, ms, steps: result.learned };
+    // Nothing was done yet, only asked.
+    if (partial || result.stop?.why === "irreversible") return report;
+    this.halted.delete(name);
+    const { stop } = result;
+    const so = {
+      learned: [...(before?.learned ?? []), ...result.learned],
+      looks: (before?.looks ?? 0) + result.looks,
+      ms: (before?.ms ?? 0) + result.ms,
+    };
+    const others = stop?.why === "comment" || stop?.why === "user";
+    if (others && stop.step < steps.length) this.halted.set(name, { version, next: stop.step + 1, so });
+    // At the last step nothing is left that the run itself does.
+    const done = !stop || (others && stop.step === steps.length);
+    if (!done && !tells(result)) return report;
+    const run: Run = { at: new Date().toISOString(), version: version.number, done, looks: so.looks, ms: so.ms, steps: so.learned };
     // The run has already sent what it sent, so a file that cannot be written must not hide its report.
     return this.learnFrom(name, version, run).then(
       (learned) => ({ ...report, learned }),
@@ -105,6 +131,19 @@ export class Routines {
       const version = mend(routine, step, this.record(action), this.lastValues.get(name) ?? {});
       await this.files.write(routine);
       return version;
+    });
+  }
+
+  /** Puts a comment on a step, in the place of the one that it has; an empty text takes it away. A parameter is written as {name}. */
+  comment(name: string, step: number, text: string): Promise<Routine> {
+    return this.files.alone(name, async () => {
+      const routine = await this.get(name);
+      const plain = text.trim();
+      if (secretText(plain)) throw notRoutine(SECRET_COMMENT);
+      const names = Object.fromEntries(routine.current.plan.parameters.map((parameter) => [parameter, `{${parameter}}`]));
+      comment(routine, step, plain ? toSlot(plain, names) : undefined);
+      await this.files.write(routine);
+      return routine;
     });
   }
 

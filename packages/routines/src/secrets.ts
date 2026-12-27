@@ -34,6 +34,9 @@ export function secretText(text: string): boolean {
   return text.split(/\s+/).some((word) => isRandom(word, 20));
 }
 
+/** Why a comment is refused. */
+export const SECRET_COMMENT = "The comment has something that looks like a card number, a key or a token. Say it without that.";
+
 /** The part of an address, after its origin, that looks like a secret, by its name; undefined when there is none. */
 export function secretInAddress(rest: string): string | undefined {
   const { pathname, search, hash } = new URL(rest, "http://a");

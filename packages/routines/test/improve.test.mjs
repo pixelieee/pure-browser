@@ -1,7 +1,7 @@
 // The rules by which a routine learns from its runs, and the way back.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { learn, restore, versionToRun } from "../dist/improve.js";
+import { comment, learn, restore, versionToRun } from "../dist/improve.js";
 
 describe("learning from runs", () => {
   const step = () => ({
@@ -55,5 +55,23 @@ describe("learning from runs", () => {
     assert.equal(restore(routine).number, 1);
     for (let i = 0; i < 3; i++) assert.equal(run(routine, true, { quiet: true }).next, undefined);
     assert.throws(() => restore(routine), /no older version/);
+  });
+
+  test("a comment is a version of its own, and a change that is being tried stays", () => {
+    const routine = make();
+    const text = { kind: "text", text: "take the newest" };
+    run(routine, true, { quiet: true });
+    run(routine, true, { quiet: true });
+    comment(routine, 2, text);
+    assert.equal(routine.current.changes[0].text, 'step 2: the comment is "take the newest", it was none');
+    assert.deepEqual([routine.current.number, routine.trial.number, routine.trial.plan.steps[1].comment], [2, 3, text]);
+    assert.equal(run(routine, true).kept.number, 3);
+    assert.deepEqual([routine.current.plan.steps[0].noLookAfter, routine.current.plan.steps[1].comment], [true, text]);
+    assert.throws(() => comment(routine, 2, text), /has that comment already/);
+    assert.throws(() => comment(routine, 3, text), /It has the steps 1 to 2/);
+    comment(routine, 2, undefined);
+    assert.equal(routine.current.plan.steps[1].comment, undefined);
+    restore(routine);
+    assert.deepEqual(routine.current.plan.steps[1].comment, text);
   });
 });

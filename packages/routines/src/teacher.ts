@@ -3,10 +3,10 @@
 // record has only the parameter, which is called like the field.
 import { type Browser, type Heard, type Page, PureBrowserError, actions, isWrite, outline, toRequestEffect, watch } from "@pure-browser/driver";
 import { type ActionRecord, Records, type Verb, caused, isSecret, originOf, secretAnswer } from "./record.js";
-import { type Plan, toPlan, toStep } from "./routine.js";
-import { secretText } from "./secrets.js";
-import { toSlot } from "./slot.js";
-import { slotText, stepText } from "./words.js";
+import { type Plan, notRoutine, toPlan, toStep } from "./routine.js";
+import { SECRET_COMMENT, secretText } from "./secrets.js";
+import { slotText, toSlot } from "./slot.js";
+import { stepText } from "./words.js";
 
 /** One line for the user: a step with its number, or something about the lesson. */
 export interface Shown {
@@ -81,6 +81,24 @@ export class Teacher {
     const { shown } = this;
     this.shown = [];
     return shown;
+  }
+
+  /** How many steps were seen; the last one has this number. */
+  get count(): number {
+    return this.kept.length;
+  }
+
+  /**
+   * Puts a comment on a step, by its number, in the place of the one that it has; an empty text takes it away. Throws
+   * INVALID_INPUT when there is no such step or the text looks like a secret.
+   */
+  comment(step: number, text: string): void {
+    const record = this.kept[step - 1]?.record;
+    if (!record) throw notRoutine(`There is no step ${step}.`);
+    const comment = text.trim();
+    if (secretText(comment)) throw notRoutine(SECRET_COMMENT);
+    if (comment) record.comment = comment;
+    else delete record.comment;
   }
 
   /** What was shown as a plan. Waits for what the last step sent. Throws when there is nothing that can be repeated. */

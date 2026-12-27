@@ -21,8 +21,14 @@ export interface Target {
   anyName?: true;
 }
 
+/** Every step can have a comment. */
+interface Commented {
+  /** Says how the step is to be done, such as "take the newest one". A run leaves such a step to the agent. */
+  comment?: Slot;
+}
+
 /** A step that pure-browser does. */
-export interface ActStep {
+export interface ActStep extends Commented {
   kind: "act";
   do: Verb;
   /** Which of the routine's pages, from 0 in the order of their first use. */
@@ -45,7 +51,7 @@ export interface ActStep {
 }
 
 /** One step. A `user` step is one that only the user can do, such as filling in a password. */
-export type RoutineStep = ActStep | { kind: "user"; why: string };
+export type RoutineStep = ActStep | ({ kind: "user"; why: string } & Commented);
 
 /** The steps with the names of what differs from run to run. */
 export interface Plan {
@@ -132,7 +138,7 @@ const userStep = (element: Description | undefined): RoutineStep => ({
 /** The step for one record. Throws INVALID_INPUT when it cannot be repeated or holds a secret. */
 export function toStep(record: ActionRecord, page: number, values: Values, marked: boolean): RoutineStep {
   const step = plainStep(record, page, values, marked);
-  if (step.kind === "user") return step;
+  if (record.comment) step.comment = toSlot(record.comment, values);
   const [what] = slotsOf(step).find(([, slot]) => piecesOf(slot).some((piece) => piece.kind === "text" && secretText(piece.text))) ?? [];
   if (what)
     throw notRoutine(
@@ -190,15 +196,30 @@ function plainStep(record: ActionRecord, page: number, values: Values, marked: b
 }
 
 /** Every slot of a step, with what it is called in a message. */
-function slotsOf(step: ActStep): [string, Slot][] {
+function slotsOf(step: RoutineStep): [string, Slot][] {
+  const comment: [string, Slot][] = step.comment ? [["its comment", step.comment]] : [];
+  if (step.kind === "user") return comment;
   const { value, target, dialog } = step;
   return [
+    ...comment,
     ...(value && step.do !== "open" ? [["what it entered", value] as [string, Slot]] : []),
     ...(target
       ? [target.name, ...target.path, ...(target.beside ? [target.beside.text] : [])].map((slot): [string, Slot] => ["its element's name", slot])
       : []),
     ...(dialog ? [dialog.message, ...(dialog.answer ? [dialog.answer] : [])].map((slot): [string, Slot] => ["the dialog", slot]) : []),
   ];
+}
+
+/** The parameters in the slots of a step. */
+const parametersIn = (step: RoutineStep): string[] =>
+  [...slotsOf(step).map(([, slot]) => slot), ...(step.kind === "act" && step.value ? [step.value] : [])].flatMap(namesIn);
+
+const namesIn = (slot: Slot) => piecesOf(slot).flatMap((piece) => (piece.kind === "parameter" ? [piece.parameter] : []));
+
+/** The parameters that a run cannot do without. A step with a comment is not done by the run, so only its comment counts. */
+export function needed({ parameters, steps }: Plan): string[] {
+  const used = new Set(steps.flatMap((step) => (step.comment ? namesIn(step.comment) : parametersIn(step))));
+  return parameters.filter((parameter) => used.has(parameter));
 }
 
 const sameField = (one: ActionRecord, other: ActionRecord | undefined) =>
@@ -222,19 +243,15 @@ export function toPlan(records: readonly ActionRecord[], parameters: Values, { i
   const steps: RoutineStep[] = [];
   records.forEach((record, index) => {
     // Of several texts for the same field only the last one stayed.
-    if (record.do === "fill" && sameField(record, records[index + 1])) return;
+    if (record.do === "fill" && !record.comment && sameField(record, records[index + 1])) return;
     if (!pages.includes(record.page)) pages.push(record.page);
     const step = toStep(record, pages.indexOf(record.page), parameters, irreversible.includes(record.number));
     const last = steps.at(-1);
-    if (step.kind === "user" && last?.kind === "user" && last.why === step.why) return;
+    if (step.kind === "user" && last?.kind === "user" && last.why === step.why && !step.comment) return;
     steps.push(step);
   });
   if (!steps.some((step) => step.kind === "act")) throw notRoutine("There is no action that worked to save.");
-  const used = new Set(
-    steps
-      .flatMap((step) => (step.kind === "act" ? [...slotsOf(step).map(([, slot]) => slot), ...(step.value ? [step.value] : [])] : []))
-      .flatMap((slot) => piecesOf(slot).flatMap((piece) => (piece.kind === "parameter" ? [piece.parameter] : []))),
-  );
+  const used = new Set(steps.flatMap(parametersIn));
   const unused = Object.keys(parameters).find((name) => !used.has(name));
   if (unused !== undefined) throw notRoutine(`No step used the text of the parameter ${JSON.stringify(unused)}.`);
   return { parameters: Object.keys(parameters), steps };

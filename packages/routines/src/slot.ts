@@ -50,3 +50,13 @@ export function fillSlot(slot: Slot, values: Values, address = false): string {
     })
     .join("");
 }
+
+/** A text with its parameters in braces, quoted unless it is nothing but one. */
+export function slotText(value: Slot): string {
+  if (value.kind === "parameter") return `{${value.parameter}}`;
+  return JSON.stringify(
+    piecesOf(value)
+      .map((piece) => (piece.kind === "text" ? piece.text : `{${piece.parameter}}`))
+      .join(""),
+  );
+}

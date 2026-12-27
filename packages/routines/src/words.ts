@@ -1,17 +1,7 @@
 // A step in words, for the user and for an agent. Names of elements and texts of dialogs come from websites, so they are
 // quoted.
 import type { RoutineStep } from "./routine.js";
-import { type Slot, piecesOf } from "./slot.js";
-
-/** A text with its parameters in braces, quoted unless it is nothing but one. */
-export function slotText(value: Slot): string {
-  if (value.kind === "parameter") return `{${value.parameter}}`;
-  return JSON.stringify(
-    piecesOf(value)
-      .map((piece) => (piece.kind === "text" ? piece.text : `{${piece.parameter}}`))
-      .join(""),
-  );
-}
+import { piecesOf, slotText } from "./slot.js";
 
 /** One step, without its number. */
 export function stepText(step: RoutineStep): string {

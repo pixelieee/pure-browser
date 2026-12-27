@@ -6,13 +6,11 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { PassThrough } from "node:stream";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { actions, connect, elements, findChrome } from "@pure-browser/driver";
 import { Records, RoutineFiles, Routines } from "@pure-browser/routines";
 import { lesson } from "../dist/routine/lesson.js";
-import { ended } from "../dist/routine/terminal.js";
 import { startHarness } from "./routine-harness.mjs";
 
 const chrome = findChrome();
@@ -23,24 +21,6 @@ test("teaching needs a person at a terminal", () => {
   const { status, stdout } = spawnSync(process.execPath, [MAIN, "teach", "x", "http://127.0.0.1:1/"], { encoding: "utf8", input: "\r" });
   assert.equal(status, 2);
   assert.match(stdout, /Only a person at a terminal can teach/);
-});
-
-test("Enter in the terminal saves; Esc, Ctrl+C and a closed terminal do not", async () => {
-  for (const [key, save] of [
-    ["\r", true],
-    ["\u001b", false],
-    ["\u0003", false],
-    [undefined, false],
-  ]) {
-    const raw = [];
-    const input = Object.assign(new PassThrough(), { setRawMode: (on) => raw.push(on) });
-    const answer = ended(input);
-    input.write("x");
-    if (key) input.write(key);
-    else input.end();
-    assert.equal(await answer, save);
-    assert.deepEqual(raw, [true, false]);
-  }
 });
 
 describe("teaching", { skip: chrome ? false : "no Chrome found (set PURE_BROWSER_CHROME)" }, () => {

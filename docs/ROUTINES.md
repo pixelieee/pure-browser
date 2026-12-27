@@ -7,7 +7,7 @@ and which rules hold.
 
 ## The same as in pure-computer
 
-- **One tool** with these verbs: `history`, `save`, `list`, `show`, `run`, `mend`, `restore`. It is called `routine` here
+- **One tool** with these verbs: `history`, `save`, `list`, `show`, `run`, `mend`, `restore`; only here also `comment`. It is called `routine` here
   and `computer_routine` there, each like the other tools beside it.
 - **Arguments**: `name`, `steps`, `parameters`, `from`, `irreversible`, `step`, `action`. Where pure-computer says
   `window`, pure-browser says `page`.
@@ -104,6 +104,25 @@ extension, in front, with the user's logins. This needs **no new permission in t
 and the extension itself does not change. What it cannot do is watch a tab that the user had open before. That would
 also need no new permission, but it would break the rule that the extension attaches only to tabs it opened. So it is
 left out.
+
+## Comments on steps
+
+Some steps cannot be repeated by what they are: "open the newest one" is another row each time. So the user can say in the
+lesson how a step is to be done. In the terminal they type it after the step's line and press Enter. With nothing typed,
+Enter and Esc end the lesson as before; Esc also throws away what is being typed. A program with a window of its own calls
+`teacher.comment(step, text)`.
+
+- **One rule: a comment is an instruction to the agent.** A run stops at every step that has one, and says the comment and
+  what the step was in the lesson. The agent does it and goes on with `from`, one step further. A comment that only
+  explains costs one short stop.
+- It is one line. A later one for the same step takes its place. A text that was typed in the page becomes a parameter in
+  the comment too, so the file does not hold it; and what looks like a secret is refused.
+- `comment` with `name`, `step` and `text` changes it afterwards, and an empty text takes it away. That is a new version
+  like any other: `show` says what differs, and `restore` goes back.
+- What the step would have entered need not be given to the run. A commented step that may be impossible to undo is not
+  asked for before the first step, because the run does not do it; the stop tells the agent to ask.
+- The run up to the stop and the one that goes on count as one, so the other steps still get better. The same holds for a
+  step that only the user can do. Both runs must be in one session.
 
 ## Pieces
 

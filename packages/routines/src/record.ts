@@ -60,6 +60,8 @@ export interface ActionRecord extends Asked {
   parameter?: string;
   /** Something that only the user can do, shown in a lesson; the rest then only says where. */
   user?: string;
+  /** What the user wrote about this step in a lesson. */
+  comment?: string;
   result: Result;
   /** It sent a request that changes something to its own site, which accepted it. */
   sends?: true;

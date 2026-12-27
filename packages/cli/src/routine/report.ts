@@ -10,6 +10,7 @@ import {
   type RoutineStep,
   type RunReport,
   type Stop,
+  slotText,
   stepText,
 } from "@pure-browser/routines";
 
@@ -43,7 +44,10 @@ export function routineReport(routine: Routine): string {
   const reached = runs.filter((run) => run.done).length;
   return [
     head(routine),
-    ...current.plan.steps.map((step, index) => `${index + 1}. ${stepText(step)}`),
+    ...current.plan.steps.flatMap((step, index) => [
+      `${index + 1}. ${stepText(step)}`,
+      ...(step.comment ? [`   comment: ${slotText(step.comment)}`] : []),
+    ]),
     ...(runs.length ? [`Of the last ${runs.length} runs ${reached} got to the end.`] : []),
     ...(current.changes.length ? ["This version differs from the one before:", ...indented(current.changes)] : []),
     ...(trial ? ["The next run tries:", ...indented(trial.changes)] : []),
@@ -80,7 +84,7 @@ export function runReport({ routine, version, replay, learned, unlearned }: RunR
   if (stop) {
     if (stop.steps) lines.push(...stop.steps.map(line), stop.note);
     else lines.push(done.some((one) => one.step === stop.step) ? `   ${stop.note}` : `${line(stop.step)}: ${stop.note}`);
-    lines.push(`next: ${after(stop, routine.name, options)}`);
+    lines.push(`next: ${after(stop, routine.name, options, steps)}`);
   }
   if (late.length) lines.push(...formatEffects({ writes: late, opened: [], reads: 0 }).map((text) => `after its step, ${text}`));
   if (page && !page.closed) lines.push(`page: ${page.id} ${page.url}`);
@@ -89,13 +93,18 @@ export function runReport({ routine, version, replay, learned, unlearned }: RunR
 }
 
 /** What to do after a stop. */
-function after({ why, step, steps }: Stop, name: string, options: ReplayOptions): string {
+function after({ why, step, steps }: Stop, name: string, options: ReplayOptions, all: readonly RoutineStep[]): string {
   const onFrom = (number: number) => `run it again with \`from: ${number}\``;
+  const goOn = step === all.length ? ". That was the last step." : `, then ${onFrom(step + 1)}.`;
+  const saved = all[step - 1];
+  const undo = saved?.kind === "act" && saved.irreversible;
   switch (why) {
     case "irreversible":
       return `if the user has asked for exactly this, ${options.from > 1 ? onFrom(options.from) : "run it again"} with \`irreversible: [${steps?.join(", ")}]\`; otherwise ask them first.`;
     case "user":
-      return `ask the user to do it, then ${onFrom(step + 1)}.`;
+      return `ask the user to do it${goOn}`;
+    case "comment":
+      return `do this step by hand as the comment says${goOn} The line above is what the step was when it was saved.${undo ? " It may not be possible to undo, so ask the user first unless they have asked for exactly this." : ""}`;
     case "dialog":
       return `read what it asks. Answer it with \`dialog\`, or ask the user, then see where the page is and go on with \`from\`.`;
     case "not_found":

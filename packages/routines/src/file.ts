@@ -43,6 +43,7 @@ const VALUED = ["open", "fill", "type", "press", "select", "upload", "scroll", "
 
 const isStep = (value: unknown) =>
   isFields(value) &&
+  maybe(value.comment, isSlot) &&
   (value.kind === "user"
     ? isText(value.why)
     : value.kind === "act" &&

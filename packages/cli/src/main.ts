@@ -13,7 +13,7 @@ import { serveMcp } from "./mcp.js";
 import { installExtension, pairingToken } from "./pairing.js";
 import { checkSessionName, routinesFolder, pureBrowserHome } from "./paths.js";
 import { lesson } from "./routine/lesson.js";
-import { ended } from "./routine/terminal.js";
+import { terminal } from "./routine/terminal.js";
 
 /** Exit codes. */
 const EXIT = { ok: 0, failed: 1, usage: 2, unavailable: 3 } as const;
@@ -107,11 +107,12 @@ async function teach([name, address, ...more]: string[], client: ClientOptions):
     if (target.kind === "extension") process.stderr.write("If a session of pure-browser uses your Chrome, end it first with `pure-browser stop`.\n");
     throw error;
   });
+  const person = terminal(process.stdin, process.stdout);
   try {
     const routines = new Routines(new RoutineFiles(routinesFolder(client.home)), new Records());
-    const print = (text: string) => void process.stdout.write(`${text}\n`);
-    return (await lesson(routines, connection.browser, name, url, { print, ended: () => ended(process.stdin) })) ? EXIT.ok : EXIT.failed;
+    return (await lesson(routines, connection.browser, name, url, person)) ? EXIT.ok : EXIT.failed;
   } finally {
+    person.close();
     await connection.close();
   }
 }

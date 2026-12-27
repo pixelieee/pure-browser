@@ -95,7 +95,7 @@ the configuration above):
 | `wait --text/--gone/--selector/--url/--idle` | Wait for a condition. |
 | `text`, `screenshot`, `eval` | Read text, capture pixels, run JavaScript (its effects are reported too; off unless you allow it). |
 | `network [--writes]`, `body <id>` | The page's requests; the body of one. |
-| `routine save\|run\|mend\|restore\|list\|show\|history` | Repeat what worked once with one call; see below. |
+| `routine save\|run\|mend\|comment\|restore\|list\|show\|history` | Repeat what worked once with one call; see below. |
 | `tabs`, `tab <id>`, `close`, `back`, `forward`, `reload`, `status` | Pages and history. |
 
 A target is a ref from the last snapshot (`e12`) or a CSS selector that matches exactly one element.
@@ -128,7 +128,8 @@ pure-browser teach add-person https://crm.example.test/people/new
 
 This opens a tab in a browser with a window (`--browser extension` for your own Chrome, with your logins) and says
 RECORDING. A red frame is around the tab as long as it records. Do the task there; the terminal shows every step as it is
-seen. Enter in the terminal saves it, Esc throws it away. Only that website is recorded, and only that tab with what it
+seen. If a step is to be done in another way each time, type how after its line, such as `take the newest one`: every run then
+stops there and your agent does the step as you say. With nothing typed, Enter in the terminal saves the routine, Esc throws it away. Only that website is recorded, and only that tab with what it
 opens. Every text that you type becomes a parameter, called like its field.
 
 - The file (`~/.pure-browser/routines`) has the names of parameters, not their texts. Passwords, codes and card
@@ -139,7 +140,7 @@ opens. Every text that you type becomes a parameter, called like its field.
   page is at another origin.
 - It gets better from its runs, without a model. When two runs in a row agree, the next one tries to leave out a wait, a look
   or a scroll that was not needed, or an id that is new every time. Only a run that gets to the end keeps that. When a page
-  has changed, `mend` lets a step go to the element that was used by hand; `restore` goes back one version.
+  has changed, `mend` lets a step go to the element that was used by hand; `comment` changes what is said about a step; `restore` goes back one version.
 - A routine gives no permission. The limits above count at every run, and steps that may be impossible to undo need your
   word every time, before the first step.
 

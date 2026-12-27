@@ -73,6 +73,11 @@ const DEEDS: Record<string, Deed> = {
       return told(`The next run from the beginning tries it: ${version.changes.map((change) => change.text).join("; ")}.`, version);
     },
   },
+  comment: {
+    takes: ["name", "step", "text"],
+    required: 3,
+    run: async (routines, args) => shown(await routines.comment(nameOf(args), args.step as number, args.text as string), "Changed. "),
+  },
   restore: {
     takes: ["name"],
     required: 1,
@@ -88,7 +93,7 @@ const PARAMS: Param[] = [
     required: true,
     enum: Object.keys(DEEDS),
     description:
-      "history: the actions of this session with their numbers. save: make a routine of them. list, show: the routines. run: repeat one. mend: let a step go to the element of an action that you did by hand. restore: go back one version.",
+      "history: the actions of this session with their numbers. save: make a routine of them. list, show: the routines. run: repeat one. mend: let a step go to the element of an action that you did by hand. comment: say how a step is to be done; every run then leaves that step to you. restore: go back one version.",
   },
   { name: "name", type: "string", positional: true, description: "The routine: small letters, digits and hyphens." },
   { name: "steps", type: "numbers", description: "save: the numbers of the actions, in order. Without it, all that worked." },
@@ -105,15 +110,16 @@ const PARAMS: Param[] = [
     description:
       "run: steps that may not be possible to undo and that the user wants done in this run. save: actions to ask about at every run, besides those that pure-browser finds itself.",
   },
-  { name: "step", type: "number", description: "mend: the step of the routine." },
+  { name: "step", type: "number", description: "mend, comment: the step of the routine." },
   { name: "action", type: "number", description: "mend: the number of the action in this session." },
+  { name: "text", type: "string", description: "comment: the text, such as `take the newest one`. An empty one takes the comment away." },
 ];
 
 /** The command as the registry has it. */
 export const ROUTINE: Command = {
   name: "routine",
   summary:
-    "Save what was done in this session as a routine, and repeat it with one call instead of step by step. Elements are found again by what they are; a run stops at the first step that is not there or does not work. See `list` before doing a task by hand: the user may have taught it.",
+    "Save what was done in this session as a routine, and repeat it with one call instead of step by step. Elements are found again by what they are; a run stops at the first step that is not there or does not work, and at a step with a comment, which you do as it says. See `list` before doing a task by hand: the user may have taught it.",
   params: PARAMS,
   waits: (args) => (args.do === "run" ? "session" : "none"),
   acts: true,

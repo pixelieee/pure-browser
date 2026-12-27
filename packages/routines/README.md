@@ -10,6 +10,7 @@ import { Records, RoutineFiles, Routines, Teacher } from "@pure-browser/routines
 const routines = new Routines(new RoutineFiles(folder), new Records());
 const teacher = await Teacher.start(browser, "https://crm.example.test/people/new"); // A tab of its own, in front.
 for (const { kind, text } of await teacher.poll()) show(kind, text); // Again and again, until the user ends the lesson.
+teacher.comment(2, "take the newest one"); // Every run leaves step 2 to its caller, and says this.
 await routines.keep("add-person", await teacher.plan(), "shown by the user");
 
 const admit = { url: (address) => address, file: async (path) => path }; // Or throw: a routine is no permission.

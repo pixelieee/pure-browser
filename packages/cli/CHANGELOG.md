@@ -27,6 +27,8 @@
   every time. `routine mend` teaches a step the element that was used by hand, `routine restore` goes back one version.
 - `pure-browser teach <name> <url>` makes a routine of what the user does once in a tab. It is typed at a terminal,
   shows that it records, and ends there.
+- The user can type a comment after the line of a step, such as "take the newest one". Every run then stops at that step, and
+  the agent does it as the comment says. `routine comment` changes a comment or takes it away.
 - Breaking: webhand is called pure-browser now: the command, the packages, the MCP server, `PURE_BROWSER_*` instead of
   `WEBHAND_*`, and `~/.pure-browser` instead of `~/.webhand`. Nothing looks for the old names. To do once, if webhand was
   used here: `webhand stop`; rename `~/.webhand` to `~/.pure-browser`, which keeps the routines and the pairing; rename the

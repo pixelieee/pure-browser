@@ -60,6 +60,14 @@ const PAGES = {
       <script>${POST} const put = (button) => post('/api/basket', { item: button.parentNode.querySelector('b').textContent, amount: button.parentNode.querySelector('input').value });</script>`,
     );
   },
+  // Which one is wanted is not said by anything that stays the same.
+  "/letters": (site) =>
+    page(
+      "Letters",
+      `<div id="root"><ul>${site.letters.map((day) => `<li><b>Day ${day}</b> <button onclick="open_(${day})">Read</button></li>`).join("")}</ul></div><script>${POST}
+      const open_ = async (day) => { await post('/api/read', { day }); document.querySelector('#root').innerHTML = '<label>Title <input></label><button>Keep</button><p></p>';
+        document.querySelector('#root button').onclick = async () => { await post('/api/kept', { day, title: document.querySelector('input').value }); document.querySelector('p').textContent = 'Kept'; }; };</script>`,
+    ),
   // The page asks in the middle of the work.
   "/notes": () =>
     page(
@@ -89,7 +97,7 @@ const PAGES = {
 /** Starts the site. `sent` has what it accepted, oldest first; `fails` makes it refuse what it is sent, and
  * `asked` is waited for before it answers a write. */
 export async function startSite() {
-  const site = { sent: [], label: "Save", fails: false, turns: 0, gets: [] };
+  const site = { sent: [], label: "Save", fails: false, turns: 0, gets: [], letters: [] };
   const server = createServer(async (request, response) => {
     const { pathname, searchParams } = new URL(request.url, "http://site");
     const answer = (status, text, headers = {}) => response.writeHead(status, { "content-type": "text/html; charset=utf-8", ...headers }).end(text);

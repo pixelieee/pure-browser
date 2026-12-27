@@ -3,87 +3,13 @@
 // steps that may be impossible to undo need the user's word, all of it before the first step.
 import { setTimeout as delay } from "node:timers/promises";
 import type { RequestEffect } from "@pure-browser/protocol";
-import {
-  type Browser,
-  type Page,
-  type PageReading,
-  type PureBrowserError,
-  elements,
-  isWrite,
-  toErrorInfo,
-  toRequestEffect,
-} from "@pure-browser/driver";
+import { type Page, type PageReading, type PureBrowserError, elements, isWrite, toErrorInfo, toRequestEffect } from "@pure-browser/driver";
 import { perform } from "./perform.js";
-import { type ActionRecord, type Asked, type Records, caused, originOf, recorded } from "./record.js";
+import { type Asked, caused, originOf, recorded } from "./record.js";
 import { risk } from "./risk.js";
 import type { ActStep, Plan, StepRun, Target } from "./routine.js";
-import { type Values, fillSlot } from "./slot.js";
-
-/** What a caller says about one run. */
-export interface ReplayOptions {
-  values: Values;
-  /** The page to begin in. Default: the current one. */
-  page?: string;
-  /** The step to begin with, from 1. */
-  from: number;
-  /** Numbers of steps that cannot be undone and that the user wants done in this run. */
-  irreversible: readonly number[];
-}
-
-/** What the caller of a run may open and read. Each gives the address or the path to use, or throws NOT_ALLOWED. */
-export interface Admit {
-  url(address: string): string;
-  file(path: string): Promise<string>;
-}
-
-/** What a run needs besides its plan. */
-export interface ReplayContext {
-  browser: Browser;
-  records: Records;
-  admit: Admit;
-  signal?: AbortSignal;
-  /** How long a step waits for its element to appear, in ms. Default 10 s. */
-  patience?: number;
-}
-
-/** Why a run ended before its last step. */
-export type Why = "irreversible" | "user" | "page" | "dialog" | "not_found" | "failed" | "cancelled";
-
-/** Where and why a run ended before its last step. */
-export interface Stop {
-  why: Why;
-  /** From 1. */
-  step: number;
-  note: string;
-  /** The steps that need the user's word, when it is that. */
-  steps?: number[];
-}
-
-/** One step of a run. */
-export interface Done {
-  /** From 1. */
-  step: number;
-  /** Absent when the step was not needed. */
-  record?: ActionRecord;
-  /** What it sent that can change something. */
-  writes: RequestEffect[];
-  /** Pages that it opened. */
-  opened: string[];
-}
-
-/** How a run went. */
-export interface Replay {
-  done: Done[];
-  stop?: Stop;
-  learned: StepRun[];
-  /** Requests that can change something and came after the report of their step, which had not waited for them. */
-  late: RequestEffect[];
-  /** How often the page was read. */
-  looks: number;
-  ms: number;
-  /** The page that the run was on at its end. */
-  page?: Page;
-}
+import type { Replay, ReplayContext, ReplayOptions, Stop, Why } from "./run.js";
+import { fillSlot } from "./slot.js";
 
 /** Failures that can pass while a page is still loading or moving. Nothing was sent when they are `not_applied`. */
 const PASSING = new Set(["STALE_REF", "REF_NOT_FOUND", "TARGET_BLOCKED", "TARGET_NOT_INTERACTABLE", "OPTION_NOT_FOUND"]);
@@ -149,24 +75,29 @@ class Player {
     this.patience = context.patience ?? 10_000;
   }
 
-  /** The steps that this run will do, with their numbers. */
+  /** The steps from the one to begin with, with their numbers. */
   private steps() {
     return this.plan.steps.map((step, index) => ({ step, number: index + 1 })).filter(({ number }) => number >= this.options.from);
+  }
+
+  /** Those of them that the run does itself. */
+  private own() {
+    return this.steps().flatMap(({ step, number }) => (step.kind === "act" && !step.comment ? [{ step, number }] : []));
   }
 
   /** Throws NOT_ALLOWED when a step needs an address or a file that this caller may not use. */
   async admit(): Promise<void> {
     const { admit } = this.context;
     const { values } = this.options;
-    for (const { step, number } of this.steps()) {
-      if (step.kind !== "act" || !step.value) continue;
+    for (const { step, number } of this.own()) {
+      if (!step.value) continue;
       if (step.do === "open") this.admitted.set(number, admit.url(step.origin + fillSlot(step.value, values, true)));
       if (step.do === "upload") this.admitted.set(number, await admit.file(fillSlot(step.value, values)));
     }
   }
 
   async play(): Promise<void> {
-    const unasked = this.steps().filter(({ step, number }) => step.kind === "act" && this.risky(step) && !this.options.irreversible.includes(number));
+    const unasked = this.own().filter(({ step, number }) => this.risky(step) && !this.options.irreversible.includes(number));
     if (unasked[0])
       throw new Stopped({
         why: "irreversible",
@@ -175,6 +106,12 @@ class Player {
         note: "It may not be possible to undo this. Nothing was done in this run.",
       });
     for (const { step, number } of this.steps()) {
+      if (step.comment)
+        throw new Stopped({
+          why: "comment",
+          step: number,
+          note: `Not done, because its comment says how: ${JSON.stringify(fillSlot(step.comment, this.options.values))}`,
+        });
       if (step.kind === "user") throw new Stopped({ why: "user", step: number, note: "Only the user can do this step." });
       await this.act(number, step);
     }
@@ -226,7 +163,7 @@ class Player {
         if (wrong) return wrong;
         const { target } = step;
         const next = step.do === "scroll" ? this.plan.steps[number] : undefined;
-        const follower = next?.kind === "act" && next.page === step.page && next.target ? next.target : undefined;
+        const follower = next?.kind === "act" && !next.comment && next.page === step.page && next.target ? next.target : undefined;
         if (!target && !follower) return this.perform(page, number, step);
         const reading = await page.untilDialog(this.read(page));
         if (!reading) return this.wrongPlace(page, step) ?? ["page", "The page closed."];

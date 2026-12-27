@@ -1,9 +1,21 @@
 // Makes a routine shorter and surer from the records of its runs. A change is first a trial: the next run uses it,
 // and only a run that gets to the end keeps it. The version before stays and can be brought back. The rules are
 // pure-computer's.
+import { isDeepStrictEqual } from "node:util";
 import type { ActionRecord } from "./record.js";
-import { type ActStep, type Change, type Routine, type Run, type StepRun, type Version, notRoutine, toStep } from "./routine.js";
-import type { Values } from "./slot.js";
+import {
+  type ActStep,
+  type Change,
+  type Plan,
+  type Routine,
+  type RoutineStep,
+  type Run,
+  type StepRun,
+  type Version,
+  notRoutine,
+  toStep,
+} from "./routine.js";
+import { type Slot, type Values, slotText } from "./slot.js";
 
 /** So many runs in a row must agree before something is changed. */
 const RUNS = 2;
@@ -148,6 +160,7 @@ export function mend(routine: Routine, number: number, record: ActionRecord, val
   if (step.kind !== "act") throw notRoutine(`Action ${record.number} is one that only the user can do.`);
   // What was typed by hand this time is not what the step is to type from now on.
   if (old.value && old.do !== "open") step.value = old.value;
+  if (old.comment) step.comment = old.comment;
   const { target } = step;
   if (target && old.target && old.target.role === target.role && old.target.id !== undefined) {
     const sameName = JSON.stringify(old.target.name) === JSON.stringify(target.name);
@@ -162,4 +175,26 @@ export function mend(routine: Routine, number: number, record: ActionRecord, val
   };
   routine.trial = version;
   return version;
+}
+
+/** Puts a comment on step `number`, in the place of the one that it has; none takes it away. It counts from the next run on. */
+export function comment(routine: Routine, number: number, text: Slot | undefined): void {
+  const old = routine.current.plan.steps[number - 1];
+  if (!old) throw notRoutine(`It has the steps 1 to ${routine.current.plan.steps.length}.`);
+  if (isDeepStrictEqual(old.comment, text)) throw notRoutine(`Step ${number} has ${text ? "that comment already" : "no comment"}.`);
+  const put = (plan: Plan): Plan => {
+    const changed = structuredClone(plan);
+    const step = changed.steps[number - 1] as RoutineStep;
+    if (text) step.comment = text;
+    else delete step.comment;
+    return changed;
+  };
+  const was = old.comment ? slotText(old.comment) : "none";
+  const { trial } = routine;
+  replace(routine, {
+    number: nextNumber(routine),
+    changes: [{ key: `comment:${number}`, text: `step ${number}: the comment is ${text ? slotText(text) : "none"}, it was ${was}` }],
+    plan: put(routine.current.plan),
+  });
+  if (trial) routine.trial = { ...trial, number: nextNumber(routine), plan: put(trial.plan) };
 }

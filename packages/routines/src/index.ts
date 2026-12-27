@@ -2,7 +2,7 @@
 export type { Learned } from "./improve.js";
 export { RoutineFiles } from "./file.js";
 export { type ActionRecord, type Asked, type How, type Result, type Verb, Records, aim, recorded } from "./record.js";
-export type { Admit, Done, Replay, ReplayContext, ReplayOptions, Stop, Why } from "./replay.js";
+export type { Admit, Done, Replay, ReplayContext, ReplayOptions, Stop, Why } from "./run.js";
 export {
   type ActStep,
   type Change,
@@ -15,7 +15,7 @@ export {
   type Version,
   notRoutine,
 } from "./routine.js";
-export type { Slot, Values } from "./slot.js";
+export { type Slot, type Values, slotText } from "./slot.js";
 export { type RunReport, Routines } from "./store.js";
 export { type Shown, Teacher } from "./teacher.js";
 export { stepText } from "./words.js";
