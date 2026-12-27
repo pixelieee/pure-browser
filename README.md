@@ -95,7 +95,7 @@ the configuration above):
 | `wait --text/--gone/--selector/--url/--idle` | Wait for a condition. |
 | `text`, `screenshot`, `eval` | Read text, capture pixels, run JavaScript (its effects are reported too; off unless you allow it). |
 | `network [--writes]`, `body <id>` | The page's requests; the body of one. |
-| `routine save\|run\|list\|show\|history` | Repeat what worked once with one call; see below. |
+| `routine save\|run\|mend\|restore\|list\|show\|history` | Repeat what worked once with one call; see below. |
 | `tabs`, `tab <id>`, `close`, `back`, `forward`, `reload`, `status` | Pages and history. |
 
 A target is a ref from the last snapshot (`e12`) or a CSS selector that matches exactly one element.
@@ -126,6 +126,9 @@ add-person: done, 3 steps, 2 looks, 1.9 s
 - Elements are found again by role, name and what is around them, never by position. A run stops at the first one that is
   not there exactly once, and also when a server refuses what a step sends, when an unexpected dialog opens, or when the
   page is at another origin.
+- It gets better from its runs, without a model. When two runs in a row agree, the next one tries to leave out a wait, a look
+  or a scroll that was not needed, or an id that is new every time. Only a run that gets to the end keeps that. When a page
+  has changed, `mend` lets a step go to the element that was used by hand; `restore` goes back one version.
 - A routine gives no permission. The limits above count at every run, and steps that may be impossible to undo need your
   word every time, before the first step.
 

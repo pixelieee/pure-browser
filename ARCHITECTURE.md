@@ -129,6 +129,7 @@ The design is in [docs/ROUTINES.md](docs/ROUTINES.md). The code is in `packages/
 | `routine`, `slot` | What a routine is, and how records become one; texts with parameters in them. |
 | `secrets`, `risk` | What must not be kept; what may be impossible to undo. Both by words, so both are guesses on the careful side. |
 | `replay`, `perform` | Repeats a plan step by step, each through the same actions as a command. |
+| `improve` | What the runs change in a routine, and the way back. |
 | `file`, `store` | One file for each routine in `~/.webhand/routines`; what can be done with them. |
 | `command`, `report` | The `routine` command, and its words. |
 

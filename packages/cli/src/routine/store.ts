@@ -1,5 +1,7 @@
-// What can be done with routines: make one from what was done, and repeat it. Joins the records, the files and the run.
+// What can be done with routines: make one from what was done, and repeat it, mend a step, go
+// back a version. Joins the records, the files, the run and what is learned from it.
 import type { RoutineFiles } from "./file.js";
+import { type Learned, learn, mend, overwrite, restore, versionToRun } from "./improve.js";
 import type { ActionRecord, Records } from "./record.js";
 import { type Replay, type ReplayContext, type ReplayOptions, replay } from "./replay.js";
 import { type Plan, type Routine, type Version, notRoutine, toPlan } from "./routine.js";
@@ -10,12 +12,17 @@ export interface RunReport {
   routine: Routine;
   version: Version;
   replay: Replay;
+  learned: Learned;
 }
 
-const KEPT_VERSIONS = 5;
+/** Whether a run says something about the routine, and not only about what the user wants or where the page was. */
+const tells = ({ stop }: Replay): boolean => !stop || stop.why === "not_found" || stop.why === "failed";
 
 /** The routines of one user, and the actions of one session that they can be made of. */
 export class Routines {
+  /** What the parameters were in the last run of each routine, in memory only. */
+  private readonly lastValues = new Map<string, Values>();
+
   constructor(
     readonly files: RoutineFiles,
     readonly records: Records,
@@ -44,13 +51,8 @@ export class Routines {
   /** Writes a plan under a name. One that exists gets it as its next version, so that nothing is lost. */
   async keep(name: string, plan: Plan, text: string): Promise<Routine> {
     const old = await this.files.read(name);
-    const routine: Routine = old
-      ? {
-          ...old,
-          current: { number: old.current.number + 1, changes: [{ key: "saved", text }], plan },
-          before: [...old.before, old.current].slice(-KEPT_VERSIONS),
-        }
-      : { format: 1, name, current: { number: 1, changes: [], plan }, before: [] };
+    if (old) overwrite(old, plan, text);
+    const routine: Routine = old ?? { format: 1, name, current: { number: 1, changes: [], plan }, before: [], refuted: [], runs: [] };
     await this.files.write(routine);
     return routine;
   }
@@ -58,14 +60,40 @@ export class Routines {
   /** Repeats a routine. Throws INVALID_INPUT when its parameters are not given, NOT_ALLOWED when the caller may not do a step. */
   async run(name: string, options: ReplayOptions, context: Omit<ReplayContext, "records">): Promise<RunReport> {
     const routine = await this.get(name);
-    const version = routine.current;
+    // Only a run from the beginning can show that a change holds.
+    const partial = options.from > 1;
+    const version = partial ? routine.current : versionToRun(routine);
     const { parameters, steps } = version.plan;
     const missing = parameters.filter((parameter) => options.values[parameter] === undefined);
     if (missing.length) throw notRoutine(`Say in \`parameters\` what this is now: ${missing.join(", ")}.`);
     const unknown = Object.keys(options.values).find((parameter) => !parameters.includes(parameter));
     if (unknown !== undefined) throw notRoutine(`It has no parameter ${JSON.stringify(unknown)}. It has: ${parameters.join(", ") || "none"}.`);
     if (options.from < 1 || options.from > steps.length) throw notRoutine(`It has the steps 1 to ${steps.length}.`);
-    return { routine, version, replay: await replay({ ...context, records: this.records }, version.plan, options) };
+    this.lastValues.set(name, options.values);
+    const result = await replay({ ...context, records: this.records }, version.plan, options);
+    let learned: Learned = {};
+    if (!partial && tells(result)) {
+      const { looks, ms, stop, learned: steps } = result;
+      learned = learn(routine, { at: new Date().toISOString(), version: version.number, done: !stop, looks, ms, steps });
+      await this.files.write(routine);
+    }
+    return { routine, version, replay: result, learned };
+  }
+
+  /** Lets a step go to the element of an action that was done by hand. The next run from the beginning tries it. */
+  async mend(name: string, step: number, action: number): Promise<Version> {
+    const routine = await this.get(name);
+    const version = mend(routine, step, this.record(action), this.lastValues.get(name) ?? {});
+    await this.files.write(routine);
+    return version;
+  }
+
+  /** Goes back one version. */
+  async restore(name: string): Promise<Routine> {
+    const routine = await this.get(name);
+    restore(routine);
+    await this.files.write(routine);
+    return routine;
   }
 
   private record(number: number): ActionRecord {

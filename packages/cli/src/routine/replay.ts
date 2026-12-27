@@ -8,7 +8,7 @@ import { type Limits, admitFile, admitUrl } from "../limits.js";
 import { perform } from "./perform.js";
 import { type ActionRecord, type Asked, type Records, caused, originOf, recorded } from "./record.js";
 import { risk } from "./risk.js";
-import type { ActStep, Plan } from "./routine.js";
+import type { ActStep, Plan, StepRun, Target } from "./routine.js";
 import { type Values, fillSlot } from "./slot.js";
 
 /** What a caller says about one run. */
@@ -49,7 +49,8 @@ export interface Stop {
 export interface Done {
   /** From 1. */
   step: number;
-  record: ActionRecord;
+  /** Absent when the step was not needed. */
+  record?: ActionRecord;
   /** What it sent that can change something. */
   writes: RequestEffect[];
   /** Pages that it opened. */
@@ -60,6 +61,9 @@ export interface Done {
 export interface Replay {
   done: Done[];
   stop?: Stop;
+  learned: StepRun[];
+  /** Requests that can change something and came after the report of their step, which had not waited for them. */
+  late: RequestEffect[];
   /** How often the page was read. */
   looks: number;
   ms: number;
@@ -80,7 +84,7 @@ class Stopped extends Error {
 /** Runs the plan once. Every end is a result; what the caller may not do at all is thrown before the first step. */
 export async function replay(context: ReplayContext, plan: Plan, options: ReplayOptions): Promise<Replay> {
   const start = Date.now();
-  const result: Replay = { done: [], looks: 0, ms: 0 };
+  const result: Replay = { done: [], learned: [], late: [], looks: 0, ms: 0 };
   const player = new Player(context, plan, options, result);
   await player.admit();
   try {
@@ -89,13 +93,33 @@ export async function replay(context: ReplayContext, plan: Plan, options: Replay
     if (!(error instanceof Stopped)) throw error;
     result.stop = error.stop;
   }
+  result.late = player.late();
   result.ms = Date.now() - start;
   return result;
+}
+
+/** What can be used on a page, as a text to compare. */
+const usable = (reading: PageReading): string =>
+  JSON.stringify(
+    reading.elements.map(({ sessionId, backendNodeId, role, name, path, disabled }) => [sessionId, backendNodeId, role, name, path, disabled]),
+  );
+
+/** An element with the reading that it was found in. */
+interface At {
+  reading: PageReading;
+  element: elements.PageElement;
+  sameId: boolean;
 }
 
 class Player {
   /** The open pages that stand for those of the plan. */
   private readonly bound = new Map<number, Page>();
+  /** Where the requests of each page begin that belong to this run. */
+  private readonly marks = new Map<Page, number>();
+  /** A reading that still holds, because the step after it is known to change nothing else. */
+  private kept: { page: Page; reading: PageReading } | undefined;
+  /** A step that is quiet if the next reading of its page shows the same. */
+  private doubt: { page: Page; before: string; run: StepRun } | undefined;
   private readonly atStart: readonly Page[];
   /** Addresses and files as the limits let them through, by the step's number. */
   private readonly admitted = new Map<number, string>();
@@ -142,6 +166,13 @@ class Player {
     }
   }
 
+  /** What the pages sent without any step reporting it. */
+  late(): RequestEffect[] {
+    const told = new Set(this.result.done.flatMap(({ writes }) => writes.map((write) => write.requestId)));
+    const sent = [...this.marks].flatMap(([page, mark]) => page.network.since(mark).filter(isWrite).map(toRequestEffect));
+    return sent.filter((write) => !write.beacon && !told.has(write.requestId));
+  }
+
   /** The mark in the file can only ask more: what the names say is judged again. */
   private risky(step: ActStep): boolean {
     return step.irreversible === true || risk(this.judged(step)) !== undefined;
@@ -179,25 +210,35 @@ class Player {
       return await page.exclusive(async () => {
         const wrong = this.wrongPlace(page, step);
         if (wrong) return wrong;
-        if (!step.target) return this.perform(page, number, step);
+        const { target } = step;
+        const next = step.do === "scroll" ? this.plan.steps[number] : undefined;
+        const follower = next?.kind === "act" && next.page === step.page && next.target ? next.target : undefined;
+        if (!target && !follower) return this.perform(page, number, step);
         const reading = await page.untilDialog(this.read(page));
         if (!reading) return this.wrongPlace(page, step) ?? ["page", "The page closed."];
-        const { target } = step;
-        const { values } = this.options;
-        const name = fillSlot(target.name, values);
-        const found = await elements.find(page, reading, {
-          role: target.role,
-          name,
-          path: target.path.map((part) => fillSlot(part, values)),
-          origin: target.origin,
-          ...(target.id === undefined ? {} : { id: target.id }),
-          ...(target.beside ? { beside: { where: target.beside.where, text: fillSlot(target.beside.text, values) } } : {}),
-        });
-        const what = `${target.role} ${JSON.stringify(name)}`;
+        const early = follower !== undefined && (await this.find(page, reading, follower)).kind === "one";
+        if (early && step.onlyIfNeeded) {
+          this.kept = { page, reading };
+          this.result.done.push({ step: number, writes: [], opened: [] });
+          return undefined;
+        }
+        if (!target) return this.perform(page, number, step, undefined, early);
+        const found = await this.find(page, reading, target);
+        const what = target.anyName
+          ? `${target.role} with ${target.id}`
+          : `${target.role} ${JSON.stringify(fillSlot(target.name, this.options.values))}`;
         if (found.kind === "none") return ["not_found", `There is no ${what} on the page${target.beside ? " beside what was there" : ""}.`];
         if (found.kind === "several") return ["not_found", `${found.count} elements are ${what}, and nothing tells them apart.`];
         if (found.element.disabled) return ["not_found", `The ${what} is disabled.`];
-        return this.perform(page, number, step, { reading, element: found.element });
+        // By its id it may be called anything by now.
+        if (target.anyName && !this.options.irreversible.includes(number) && risk({ do: step.do, element: found.element }))
+          throw new Stopped({
+            why: "irreversible",
+            step: number,
+            steps: [number],
+            note: `It is called ${JSON.stringify(found.element.name)} now, and may not be possible to undo.`,
+          });
+        return this.perform(page, number, step, { reading, ...found }, early);
       }, signal);
     } catch (error) {
       if (error instanceof Stopped) throw error;
@@ -226,12 +267,32 @@ class Player {
     return ["page", `The page is at ${JSON.stringify(origin)}, but this step belongs to ${JSON.stringify(step.origin)}.`];
   }
 
-  private read(page: Page): Promise<PageReading> {
+  private async read(page: Page): Promise<PageReading> {
+    const { kept, doubt } = this;
+    this.kept = undefined;
+    this.doubt = undefined;
+    if (kept?.page === page) return kept.reading;
     this.result.looks++;
-    return elements.read(page);
+    const reading = await elements.read(page);
+    if (doubt?.page === page) doubt.run.quiet = usable(reading) === doubt.before;
+    return reading;
   }
 
-  private async perform(page: Page, number: number, step: ActStep, at?: { reading: PageReading; element: elements.PageElement }): Promise<undefined> {
+  private find(page: Page, reading: PageReading, target: Target): Promise<elements.Found> {
+    const { values } = this.options;
+    const { role, name, path, origin, id, beside, anyName } = target;
+    return elements.find(page, reading, {
+      role,
+      name: fillSlot(name, values),
+      path: path.map((part) => fillSlot(part, values)),
+      origin,
+      ...(id === undefined ? {} : { id }),
+      ...(beside ? { beside: { where: beside.where, text: fillSlot(beside.text, values) } } : {}),
+      ...(anyName ? { anyName } : {}),
+    });
+  }
+
+  private async perform(page: Page, number: number, step: ActStep, at?: At, early = false): Promise<undefined> {
     const { values } = this.options;
     const value = this.admitted.get(number) ?? (step.value && fillSlot(step.value, values));
     const { dialog, how } = step;
@@ -253,7 +314,9 @@ class Player {
     const describe = async () => at && elements.describe(page, at.element, at.reading);
     const { url, epoch } = page;
     const mark = page.network.mark();
-    const { report, record } = await recorded(this.context.records, page, asked, describe, () => perform(page, asked, target, {}));
+    const { report, record } = await recorded(this.context.records, page, asked, describe, () =>
+      perform(page, asked, target, step.noLookAfter ? { settleMs: 0 } : {}),
+    );
     const seen = () => {
       const writes = page.network.since(mark).filter(isWrite).map(toRequestEffect);
       return { writes: writes.filter((write) => !write.beacon), ...caused({ ...report.effects, writes }, url), loaded: page.epoch !== epoch };
@@ -274,7 +337,25 @@ class Player {
     if (step.sends && !sends)
       throw failed(writes.length ? "Its site did not accept what it sent." : "It sent nothing this time, but it did when it was saved.");
     if (step.loads && !loaded) throw failed("It did not lead to a new page this time, but it did when it was saved.");
+    this.note(
+      page,
+      number,
+      step,
+      at,
+      early,
+      !loaded && !writes.length && !report.effects.navigation && !report.effects.opened.length && !report.effects.reads,
+    );
     return undefined;
+  }
+
+  /** Keeps what a step that worked can teach. */
+  private note(page: Page, number: number, step: ActStep, at: At | undefined, early: boolean, silent: boolean): void {
+    const run: StepRun = { step: number, sameId: at?.sameId ?? true, quiet: false, early };
+    this.result.learned.push(run);
+    this.kept = undefined;
+    if (!at || !silent || page.dialog) return;
+    if (step.noLookAfter) this.kept = { page, reading: at.reading };
+    else this.doubt = { page, before: usable(at.reading), run };
   }
 
   /** The open page that stands for one of the plan, or why there is none. */
@@ -287,6 +368,7 @@ class Player {
     }
     const keep = (page: Page): Page => {
       this.bound.set(step.page, page);
+      this.marks.set(page, page.network.mark());
       return page;
     };
     if (this.bound.size === 0) {

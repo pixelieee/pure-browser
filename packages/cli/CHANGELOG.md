@@ -23,3 +23,5 @@
 - `routine` saves what was done in a session and repeats it with other values: `history`, `save`, `list`, `show`, `run`. A
   run stops at the first element that is not there exactly once and at the first step that does not work, and asks for the
   user's word before the first step when one may be impossible to undo.
+- A routine learns from its runs: waits, looks and scrolls that were not needed are left out, and so are ids that are new
+  every time. `routine mend` teaches a step the element that was used by hand, `routine restore` goes back one version.

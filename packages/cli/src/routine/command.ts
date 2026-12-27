@@ -57,9 +57,27 @@ const DEEDS: Record<string, Deed> = {
       const context = { browser: await session.browser(), limits, ...(signal ? { signal } : {}) };
       const report = await routines.run(nameOf(args), options, context);
       const { done, stop, looks, ms } = report.replay;
-      const data = { done: done.map(({ step, record, writes }) => ({ step, result: record.result, writes })), ...(stop ? { stop } : {}), looks, ms };
+      const data = {
+        done: done.map(({ step, record, writes }) => ({ step, result: record?.result ?? "not_needed", writes })),
+        ...(stop ? { stop } : {}),
+        looks,
+        ms,
+      };
       return { ...told(runReport(report, options), data), ...(stop ? { failed: true } : {}) };
     },
+  },
+  mend: {
+    takes: ["name", "step", "action"],
+    required: 3,
+    run: async (routines, args) => {
+      const version = await routines.mend(nameOf(args), args.step as number, args.action as number);
+      return told(`The next run from the beginning tries it: ${version.changes.map((change) => change.text).join("; ")}.`, version);
+    },
+  },
+  restore: {
+    takes: ["name"],
+    required: 1,
+    run: async (routines, args) => shown(await routines.restore(nameOf(args)), "Back to the version before. "),
   },
 };
 
@@ -70,7 +88,8 @@ const PARAMS: Param[] = [
     positional: true,
     required: true,
     enum: Object.keys(DEEDS),
-    description: "history: the actions of this session with their numbers. save: make a routine of them. list, show: the routines. run: repeat one.",
+    description:
+      "history: the actions of this session with their numbers. save: make a routine of them. list, show: the routines. run: repeat one. mend: let a step go to the element of an action that you did by hand. restore: go back one version.",
   },
   { name: "name", type: "string", positional: true, description: "The routine: small letters, digits and hyphens." },
   { name: "steps", type: "numbers", description: "save: the numbers of the actions, in order. Without it, all that worked." },
@@ -87,6 +106,8 @@ const PARAMS: Param[] = [
     description:
       "run: steps that may not be possible to undo and that the user wants done in this run. save: actions to ask about at every run, besides those that webhand finds itself.",
   },
+  { name: "step", type: "number", description: "mend: the step of the routine." },
+  { name: "action", type: "number", description: "mend: the number of the action in this session." },
 ];
 
 /** The command as the registry has it. */

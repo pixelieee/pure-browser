@@ -1,6 +1,7 @@
 // What an agent reads about routines. Names of elements and texts of dialogs come from websites, so they are quoted.
 import { formatEffects } from "../format.js";
 import type { ActionRecord } from "./record.js";
+import type { Learned } from "./improve.js";
 import type { Done, ReplayOptions, Stop } from "./replay.js";
 import type { Change, Routine, RoutineStep } from "./routine.js";
 import { type Slot, piecesOf } from "./slot.js";
@@ -31,9 +32,11 @@ export function recordLine({ number, do: verb, value, element, dialog, result, p
 function stepText(step: RoutineStep): string {
   if (step.kind === "user") return `the user: ${step.why}`;
   const { do: verb, value, target, dialog, irreversible, page, origin } = step;
-  const notes = [irreversible && "may not be possible to undo: needs the user's word in every run", page > 0 && `on page ${page + 1}`].filter(
-    Boolean,
-  );
+  const notes = [
+    irreversible && "may not be possible to undo: needs the user's word in every run",
+    step.onlyIfNeeded && "only if needed",
+    page > 0 && `on page ${page + 1}`,
+  ].filter(Boolean);
   const end = notes.length ? ` (${notes.join("; ")})` : "";
   if (dialog)
     return `${value ? piecesOf(value).map((piece) => (piece.kind === "text" ? piece.text : "")) : verb} the ${dialog.type} ${slot(dialog.message)}${end}`;
@@ -57,12 +60,15 @@ const indented = (changes: readonly Change[]) => changes.map((change) => `   ${c
 
 /** A routine with its steps and what is known about it. */
 export function routineReport(routine: Routine): string {
-  const { current, before } = routine;
+  const { current, trial, before, runs } = routine;
+  const reached = runs.filter((run) => run.done).length;
   return [
     head(routine),
     ...current.plan.steps.map((step, index) => `${index + 1}. ${stepText(step)}`),
+    ...(runs.length ? [`Of the last ${runs.length} runs ${reached} got to the end.`] : []),
     ...(current.changes.length ? ["This version differs from the one before:", ...indented(current.changes)] : []),
-    ...(before.length ? [`Older versions: ${before.map((version) => version.number).join(", ")}.`] : []),
+    ...(trial ? ["The next run tries:", ...indented(trial.changes)] : []),
+    ...(before.length ? [`Older versions: ${before.map((version) => version.number).join(", ")}. \`restore\` goes back one.`] : []),
   ].join("\n");
 }
 
@@ -72,10 +78,18 @@ function causes({ writes, opened }: Done): string {
   return [...sent, ...(opened.length ? [`opened: ${opened.join(", ")}`] : [])].map((line) => `\n   ${line}`).join("");
 }
 
+function learnedLines({ kept, dropped, next }: Learned): string[] {
+  return [
+    ...(kept ? [`This run confirmed version ${kept.number}, which is kept:`, ...indented(kept.changes)] : []),
+    ...(dropped ? [`This run did not confirm version ${dropped.number}, so the one before is back.`] : []),
+    ...(next ? ["The next run tries:", ...indented(next.changes)] : []),
+  ];
+}
+
 /** The report of a run: a line for each step, what each sent, and what to do about the one that it stopped at. */
-export function runReport({ routine, version, replay }: RunReport, options: ReplayOptions): string {
+export function runReport({ routine, version, replay, learned }: RunReport, options: ReplayOptions): string {
   const { steps } = version.plan;
-  const { stop, done, looks, ms, page } = replay;
+  const { stop, done, late, looks, ms, page } = replay;
   const count = `${done.length} step${done.length === 1 ? "" : "s"}`;
   const lines = [
     stop
@@ -83,18 +97,19 @@ export function runReport({ routine, version, replay }: RunReport, options: Repl
       : `${routine.name}: done, ${count}, ${looks} looks, ${(ms / 1000).toFixed(1)} s`,
   ];
   const line = (number: number) => `${number}. ${stepText(steps[number - 1] as RoutineStep)}`;
-  for (const one of done) lines.push(`${line(one.step)}: ${one.step === stop?.step ? "sent" : "done"}${causes(one)}`);
+  for (const one of done) lines.push(`${line(one.step)}: ${!one.record ? "not needed" : one.step === stop?.step ? "sent" : "done"}${causes(one)}`);
   if (stop) {
     if (stop.steps) lines.push(...stop.steps.map(line), stop.note);
     else lines.push(done.some((one) => one.step === stop.step) ? `   ${stop.note}` : `${line(stop.step)}: ${stop.note}`);
-    lines.push(`next: ${after(stop, options)}`);
+    lines.push(`next: ${after(stop, routine.name, options)}`);
   }
+  if (late.length) lines.push(...formatEffects({ writes: late, opened: [], reads: 0 }).map((text) => `after its step, ${text}`));
   if (page && !page.closed) lines.push(`page: ${page.id} ${page.url}`);
-  return lines.join("\n");
+  return [...lines, ...learnedLines(learned)].join("\n");
 }
 
 /** What to do after a stop. */
-function after({ why, step, steps }: Stop, options: ReplayOptions): string {
+function after({ why, step, steps }: Stop, name: string, options: ReplayOptions): string {
   const onFrom = (number: number) => `run it again with \`from: ${number}\``;
   switch (why) {
     case "irreversible":
@@ -104,7 +119,7 @@ function after({ why, step, steps }: Stop, options: ReplayOptions): string {
     case "dialog":
       return `read what it asks. Answer it with \`dialog\`, or ask the user, then see where the page is and go on with \`from\`.`;
     case "not_found":
-      return `take a snapshot. If another element does this step now, use it, then ${onFrom(step + 1)}.`;
+      return `take a snapshot. If another element does this step now, use it, teach the routine with \`mend\` (name ${name}, step ${step}, action: its number in \`history\`), and ${onFrom(step + 1)}.`;
     default:
       return "look at the page before anything is repeated. The steps after this one were not tried; `from` goes on at the one you name.";
   }

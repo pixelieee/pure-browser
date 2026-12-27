@@ -17,6 +17,8 @@ export interface Target {
   origin: string;
   /** A text beside it, by which it was told apart from others with its role and name. */
   beside?: { where: Beside["where"]; text: Slot };
+  /** Its name was seen to change, so it goes by its id. */
+  anyName?: true;
 }
 
 /** A step that webhand does. */
@@ -36,6 +38,10 @@ export interface ActStep {
   loads?: true;
   /** It may not be possible to undo. It needs the user's word again in every run. */
   irreversible?: true;
+  /** Learned: what follows was found without this step, so it is done only when it is not. */
+  onlyIfNeeded?: true;
+  /** Learned: nothing else changed after this step, so nothing is waited for, and the page is not read again. */
+  noLookAfter?: true;
 }
 
 /** One step. A `user` step is one that only the user can do, such as filling in a password. */
@@ -47,7 +53,7 @@ export interface Plan {
   steps: RoutineStep[];
 }
 
-/** One change to a plan. The key names it. */
+/** One change to a plan. The key names it, so that a change that did not hold is not tried for ever. */
 export interface Change {
   key: string;
   text: string;
@@ -60,13 +66,42 @@ export interface Version {
   plan: Plan;
 }
 
+/** What one step was like in a run, as far as something can be learned from it. */
+export interface StepRun {
+  /** From 1. */
+  step: number;
+  /** The element had the id that the plan knows. */
+  sameId: boolean;
+  /** It sent, loaded and opened nothing, and every element of the page that can be used was the same after it. */
+  quiet: boolean;
+  /** For `scroll`: the element of the next step was there already. */
+  early: boolean;
+}
+
+/** One run from the beginning. */
+export interface Run {
+  at: string;
+  version: number;
+  /** It got to the end. */
+  done: boolean;
+  /** How often a page was read. */
+  looks: number;
+  ms: number;
+  steps: StepRun[];
+}
+
 /** A routine with its history. */
 export interface Routine {
   format: 1;
   name: string;
   current: Version;
+  /** A change that the next run tries. It takes the place of `current` when that run gets to the end. */
+  trial?: Version;
   /** Older versions, the newest last. */
   before: Version[];
+  /** Keys of changes that did not hold or were taken back, one entry for each time. */
+  refuted: string[];
+  runs: Run[];
 }
 
 /** An error of a caller who asked for a routine that cannot be. */
@@ -94,8 +129,19 @@ const userStep = (element: Description | undefined): RoutineStep => ({
   why: `fill in ${JSON.stringify(element?.name ?? "")}, which webhand does not keep`,
 });
 
-/** The step for one record. */
-function toStep(record: ActionRecord, page: number, values: Values, marked: boolean): RoutineStep {
+/** The step for one record. Throws INVALID_INPUT when it cannot be repeated or holds a secret. */
+export function toStep(record: ActionRecord, page: number, values: Values, marked: boolean): RoutineStep {
+  const step = plainStep(record, page, values, marked);
+  if (step.kind === "user") return step;
+  const [what] = slotsOf(step).find(([, slot]) => piecesOf(slot).some((piece) => piece.kind === "text" && secretText(piece.text))) ?? [];
+  if (what)
+    throw notRoutine(
+      `Action ${record.number}: ${what} looks like a card number, a key or a token. Name that text in \`parameters\`; then only the name is kept.`,
+    );
+  return step;
+}
+
+function plainStep(record: ActionRecord, page: number, values: Values, marked: boolean): RoutineStep {
   const { do: verb, element, value, dialog, how, number, sends, loads } = record;
   if (isSecret(element) && value === undefined && ["fill", "type", "press"].includes(verb)) return userStep(element);
   if (value === "accept" && secretAnswer(dialog))
@@ -178,13 +224,6 @@ export function toPlan(records: readonly ActionRecord[], parameters: Values, { i
     if (record.do === "fill" && sameField(record, records[index + 1])) return;
     if (!pages.includes(record.page)) pages.push(record.page);
     const step = toStep(record, pages.indexOf(record.page), parameters, irreversible.includes(record.number));
-    if (step.kind === "act") {
-      const [what] = slotsOf(step).find(([, slot]) => piecesOf(slot).some((piece) => piece.kind === "text" && secretText(piece.text))) ?? [];
-      if (what)
-        throw notRoutine(
-          `Action ${record.number}: ${what} looks like a card number, a key or a token. Name that text in \`parameters\`; then only the name is kept.`,
-        );
-    }
     const last = steps.at(-1);
     if (step.kind === "user" && last?.kind === "user" && last.why === step.why) return;
     steps.push(step);

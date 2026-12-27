@@ -28,7 +28,8 @@ const isTarget = (value: unknown) =>
   maybe(value.id, isText) &&
   isList(value.path, isSlot) &&
   isText(value.origin) &&
-  maybe(value.beside, (beside) => isFields(beside) && isText(beside.where) && isSlot(beside.text));
+  maybe(value.beside, (beside) => isFields(beside) && isText(beside.where) && isSlot(beside.text)) &&
+  isFlag(value.anyName);
 
 const isDialog = (value: unknown) => isFields(value) && isText(value.type) && isSlot(value.message) && maybe(value.answer, isSlot);
 const isHow = (value: unknown) => isFields(value) && isFlag(value.double) && isFlag(value.right) && maybe(value.modifiers, isText);
@@ -52,7 +53,9 @@ const isStep = (value: unknown) =>
       maybe(value.how, isHow) &&
       isFlag(value.sends) &&
       isFlag(value.loads) &&
-      isFlag(value.irreversible));
+      isFlag(value.irreversible) &&
+      isFlag(value.onlyIfNeeded) &&
+      isFlag(value.noLookAfter));
 
 const isVersion = (value: unknown): boolean =>
   isFields(value) &&
@@ -62,8 +65,24 @@ const isVersion = (value: unknown): boolean =>
   isList(value.plan.parameters, isText) &&
   isList(value.plan.steps, isStep);
 
+const isRun = (value: unknown) =>
+  isFields(value) &&
+  isText(value.at) &&
+  isCount(value.version) &&
+  typeof value.done === "boolean" &&
+  isCount(value.looks) &&
+  isCount(value.ms) &&
+  isList(value.steps, (step) => isFields(step) && isCount(step.step));
+
 const isRoutine = (value: unknown): value is Routine =>
-  isFields(value) && value.format === 1 && isText(value.name) && isVersion(value.current) && isList(value.before, isVersion);
+  isFields(value) &&
+  value.format === 1 &&
+  isText(value.name) &&
+  isVersion(value.current) &&
+  maybe(value.trial, isVersion) &&
+  isList(value.before, isVersion) &&
+  isList(value.refuted, isText) &&
+  isList(value.runs, isRun);
 
 const isMissing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 
