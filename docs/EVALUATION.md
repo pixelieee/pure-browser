@@ -83,7 +83,7 @@ stop duplicating because they see the write and its status or because they are t
 - **Facts suffice**: `ablate advice` within 10 points of `full` in success and in episodes with extra writes, on
   both agents.
 - **Advice carries it**: `ablate advice` at least 30 points below `full` in success on both agents. Then the
-  status alone is not enough for these models, and the paper says so.
+  status alone is not enough for these models, and the results say so.
 - Anything between, or a split between the agents: reported as such, no claim.
 - Provider failures: as above.
 
@@ -101,8 +101,8 @@ failed" in place of the write-line rule. That rule nudges toward checking, so it
   build. n = 30 per cell, both agents.
 - **Information, not wording**: on lost-response, `full` beats each matched ablation by at least 30 points in
   success on both agents. Then the main result does not rest on the instruction mismatch.
-- **Wording**: a matched ablation within 10 points of `full`. Then the paper reports the main contrast as an
-  upper bound and says the mismatch carried it.
+- **Wording**: a matched ablation within 10 points of `full`. Then the results give the main contrast as
+  an upper bound and say that the mismatch carried it.
 - delete-item is read the same way, with the main-run effect (pure only) as the thing being tested.
 - Provider failures: as above. All episodes run inside the fence (`--no-fence` not used).
 
@@ -180,7 +180,7 @@ again. Without a write line, deepseek-driven pure checked by reloading (17 of 30
 cell, 21 in b3, 5 in b2, 1 with matched instructions); pure on glm never did, nor did pi on glm in any
 condition. So the model
 and the channel change how often pure checks, and the static page turned each check into a failure. The fixture
-now renders the list from the server's state (`cf06826`). Every delete-item ablation effect recorded before that
+now renders the list from the server's state (`d8d01f9`). Every delete-item ablation effect recorded before that
 commit, including the main run's and the matched-instructions reading below, overstates the cost of the missing
 write line, by an amount these runs cannot tell.
 
@@ -203,7 +203,7 @@ did not.
 pure 19/30 and 26/30; full reports 30/30 for both. Full beats each matched ablation by at least 30 points on pi
 (+100 and +100) and on pure without writes (+37, p = 3.2 × 10⁻⁴), but by 13 on pure with a bare `ok`
 (p = 0.11): neither "information, not wording" (needs ≥ 30 on both agents) nor "wording" (needs ≤ 10). No claim;
-the paper reports pure's main-run contrast as an upper bound, since matched instructions removed about half (no
+pure's main-run contrast is therefore an upper bound, since matched instructions removed about half (no
 writes) and four fifths (no effects) of it. delete-item: pure 29/30 in both matched ablations against 30/30 full,
 which meets "wording": the main-run delete-item effect was the instruction mismatch. pi 29/30 in both. (Later
 found: the delete-item failures all came from reloading a static list; see "agent or model" above.)
@@ -289,7 +289,7 @@ comparison yet.
   an agent can `curl` the site directly. One ablated episode, after placing a duplicate order, sent `DELETE` requests
   to guessed API paths to undo it. Scoring reads the server's record, so this cannot hide a failure, but it can change
   state outside the browser. Transcripts are checked for commands other than pure-browser.
-- **A static page (until `cf06826`).** The delete-item list did not reflect the server, so an agent that reloaded
+- **A static page (until `d8d01f9`).** The delete-item list did not reflect the server, so an agent that reloaded
   after its delete saw the item again. Every delete-item episode with an extra write before that commit followed
   such a reload;
   those failures measure the page's lie as much as the missing write line.
@@ -305,8 +305,8 @@ comparison yet.
 - **Agents are not isolated, and one left the sandbox.** Agents run as the user's account with a shell and no OS
   sandbox; the working directory is the only boundary, and it is a convention. In pi no-effects
   `shop-order-lost-response`, five episodes (#2, #3, #4, #8, #15) looked up the fixture server's process with
-  `netstat` and `wmic`/`Get-CimInstance`, whose command line names the run directory and the ablation (a fifth
-  leak of the condition, see the paper's §5.6). In #8, the agent then searched the user's home folder, including
+  `netstat` and `wmic`/`Get-CimInstance`, whose command line names the run directory and the ablation, and so
+  tells the agent its condition. In #8, the agent then searched the user's home folder, including
   other programs' temporary files, for the fixture's source, and the matches went to the model provider. No
   credential-shaped strings were among them. In the main runs no full-report episode and no pure episode did
 anything like this; in the agent-or-model follow-up three pure episodes on a newer build did (see Results).
@@ -325,11 +325,11 @@ anything like this; in the agent-or-model follow-up three pure episodes on a new
   episode whose agent reaches outside is stopped and scored a failure (`note: stopped: reached outside`). Its first
   version took Git Bash's `/tmp/wh-…` spelling of the run's own folder for an outside path and stopped every pi
   episode at its first command; those runs were stopped within minutes and the 5 wrongly stopped episodes removed
-  (`c426190`). The fence then polled processes every 2 s, and short commands ran between polls: pi no-effects
+  (`e539552`). The fence then polled processes every 2 s, and short commands ran between polls: pi no-effects
   lost-response #27 got `netstat` and `tasklist` output (local ports, node.exe ids) before the poll caught
   `Get-CimInstance`, and pi advice #5 got the fixture server's command line, which names `--ablate advice`, before it
-  was stopped. Both episodes failed anyway (each placed two orders). Since `0333506` the runner also judges each
-  command as the agent announces it in its event stream, before it runs, and since `dc191e6` against the episode's
+  was stopped. Both episodes failed anyway (each placed two orders). Since `5f5469b` the runner also judges each
+  command as the agent announces it in its event stream, before it runs, and since `ff9189a` against the episode's
   own folder only: pi writes-matched #15 had listed earlier episodes' folders and daemon logs, inside the run's
   folder but not its own, before it was stopped searching pi's install. Replayed over the 1,760 episodes saved by
   then, the final rule stops 13: 12 failed ablated episodes that reached outside and one passing full-report pi
@@ -339,7 +339,7 @@ anything like this; in the agent-or-model follow-up three pure episodes on a new
 - **Orphaned daemons.** `pure-browser stop` reaches only a daemon that answers its health check, so a daemon stuck
   behind a hung command after a timeout was left running with its browser, as were daemons of runners stopped by
   hand. Each one found was checked by its command line and stopped; none served a later episode, since each
-  episode has its own session. Since `704cee6` the runner kills a daemon that survives its stop.
+  episode has its own session. Since `80c380c` the runner kills a daemon that survives its stop.
 
 ## Running
 
