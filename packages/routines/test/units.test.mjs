@@ -1,10 +1,10 @@
 // What a routine keeps and what it asks about, without a browser: parameters in texts, secrets, and risky names.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { risk } from "../dist/routine/risk.js";
-import { toPlan } from "../dist/routine/routine.js";
-import { secretField, secretInAddress, secretText } from "../dist/routine/secrets.js";
-import { fillSlot, toSlot } from "../dist/routine/slot.js";
+import { risk } from "../dist/risk.js";
+import { toPlan } from "../dist/routine.js";
+import { secretField, secretInAddress, secretText } from "../dist/secrets.js";
+import { fillSlot, toSlot } from "../dist/slot.js";
 
 describe("parameters in texts", () => {
   const values = { who: "Ada", full: "Ada Moss", n: "3" };

@@ -3,11 +3,11 @@
 import { writeFile } from "node:fs/promises";
 import type { ActionReport, ErrorInfo } from "@pure-browser/protocol";
 import { type Page, PureBrowserError, actions, cancelled, observe, toErrorInfo } from "@pure-browser/driver";
+import { type Asked, type How, type Verb, aim, recorded } from "@pure-browser/routines";
 import type { Args, Param } from "./args.js";
 import { type PageChanges, formatError, formatPage, formatReport, pageContent } from "./format.js";
 import { type Limits, admitFile, admitScript, admitUrl } from "./limits.js";
 import { ROUTINE } from "./routine/command.js";
-import { type Asked, type How, type Verb, aim, recorded } from "./routine/record.js";
 import type { Session, Waits } from "./session.js";
 
 /** What a command returns: text for a model, data for --json, and an optional image. */

@@ -108,6 +108,7 @@ left out.
 ## Pieces
 
 1. `driver`: read the elements of all frames with what is around them; find one again.
-2. `cli`: the record of a session, the routine, its file, the run, and the `routine` command.
-3. `cli`: what is learned from runs, `mend` and `restore`.
-4. `driver`, `cli`: `teach`.
+2. `routines`: the record of a session, the routine, its file, and the run.
+3. `routines`: what is learned from runs, `mend` and `restore`.
+4. `driver`, `routines`: watching a user, and the teacher that makes records of it.
+5. `cli`: the `routine` command and `teach`, which only read and write text.

@@ -2,10 +2,8 @@
 // at a time, so two callers never interleave input. Commands that name no page also run in the order they came, since
 // each may change which page is current. A command that names a page waits for that page only, so a stuck page holds up
 // nobody else.
-import { RoutineFiles } from "./routine/file.js";
-import { Records } from "./routine/record.js";
-import { Routines } from "./routine/store.js";
 import { type Browser, type BrowserTarget, type Connection, type Page, RefCounter, cancelled, connect } from "@pure-browser/driver";
+import { Records, RoutineFiles, Routines } from "@pure-browser/routines";
 
 /**
  * What a command waits for.

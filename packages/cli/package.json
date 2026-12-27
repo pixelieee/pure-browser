@@ -20,7 +20,8 @@
   },
   "dependencies": {
     "@pure-browser/protocol": "0.1.0",
-    "@pure-browser/driver": "0.1.0"
+    "@pure-browser/driver": "0.1.0",
+    "@pure-browser/routines": "0.1.0"
   },
   "engines": {
     "node": ">=22.13"

@@ -1,21 +1,17 @@
-// What an agent reads about routines. Names of elements and texts of dialogs come from websites, so they are quoted.
+// What the `routine` command answers. Names of elements and texts of dialogs come from websites, so they are quoted.
 import { formatEffects } from "../format.js";
-import type { ActionRecord } from "./record.js";
-import type { Learned } from "./improve.js";
-import type { Done, ReplayOptions, Stop } from "./replay.js";
-import type { Change, Routine, RoutineStep } from "./routine.js";
-import { type Slot, piecesOf } from "./slot.js";
-import type { RunReport } from "./store.js";
-
-/** A text with its parameters in braces, quoted unless it is nothing but one. */
-export function slotText(value: Slot): string {
-  if (value.kind === "parameter") return `{${value.parameter}}`;
-  return JSON.stringify(
-    piecesOf(value)
-      .map((piece) => (piece.kind === "text" ? piece.text : `{${piece.parameter}}`))
-      .join(""),
-  );
-}
+import {
+  type ActionRecord,
+  type Change,
+  type Done,
+  type Learned,
+  type ReplayOptions,
+  type Routine,
+  type RoutineStep,
+  type RunReport,
+  type Stop,
+  stepText,
+} from "@pure-browser/routines";
 
 /** One action of the session, for `history`. */
 export function recordLine({ number, do: verb, value, element, dialog, result, page }: ActionRecord): string {
@@ -26,25 +22,6 @@ export function recordLine({ number, do: verb, value, element, dialog, result, p
       ? ` the ${dialog.type} ${JSON.stringify(dialog.message)}`
       : "";
   return `${number}. ${verb}${what}${where}: ${result} (${page})`;
-}
-
-/** One step, without its number. */
-export function stepText(step: RoutineStep): string {
-  if (step.kind === "user") return `the user: ${step.why}`;
-  const { do: verb, value, target, dialog, irreversible, page, origin } = step;
-  const notes = [
-    irreversible && "may not be possible to undo: needs the user's word in every run",
-    step.onlyIfNeeded && "only if needed",
-    page > 0 && `on page ${page + 1}`,
-  ].filter(Boolean);
-  const end = notes.length ? ` (${notes.join("; ")})` : "";
-  if (dialog)
-    return `${value ? piecesOf(value).map((piece) => (piece.kind === "text" ? piece.text : "")) : verb} the ${dialog.type} ${slotText(dialog.message)}${end}`;
-  const what = value
-    ? ` ${slotText(verb === "open" ? { kind: "joined", pieces: [{ kind: "text", text: origin }, ...piecesOf(value)] } : value)}`
-    : "";
-  const beside = target?.beside ? ` near ${slotText(target.beside.text)}` : "";
-  return `${verb}${what}${target ? ` on ${target.role} ${slotText(target.name)}${beside}` : ""}${end}`;
 }
 
 const sites = ({ current }: Routine) => [...new Set(current.plan.steps.flatMap((step) => (step.kind === "act" ? [step.origin] : [])))].join(", ");

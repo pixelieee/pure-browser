@@ -3,10 +3,10 @@
 // record has only the parameter, which is called like the field.
 import { type Browser, type Heard, type Page, PureBrowserError, actions, isWrite, outline, toRequestEffect, watch } from "@pure-browser/driver";
 import { type ActionRecord, Records, type Verb, caused, isSecret, originOf, secretAnswer } from "./record.js";
-import { slotText, stepText } from "./report.js";
 import { type Plan, toPlan, toStep } from "./routine.js";
 import { secretText } from "./secrets.js";
 import { toSlot } from "./slot.js";
+import { slotText, stepText } from "./words.js";
 
 /** One line for the user: a step with its number, or something about the lesson. */
 export interface Shown {

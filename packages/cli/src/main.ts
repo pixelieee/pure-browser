@@ -3,6 +3,7 @@
 // `pure-browser daemon` runs the daemon in the foreground; `pure-browser mcp` serves MCP on stdio.
 import { createWriteStream, readFileSync } from "node:fs";
 import { type BrowserTarget, PureBrowserError, connect, parseBrowserTarget, toErrorInfo } from "@pure-browser/driver";
+import { Records, RoutineFiles, Routines } from "@pure-browser/routines";
 import { parseArgv, usage } from "./args.js";
 import { type ClientOptions, ensureDaemon, runRemote, stopDaemon } from "./client.js";
 import { COMMANDS, errorText, findCommand } from "./commands.js";
@@ -11,10 +12,7 @@ import { admitUrl, limitsFrom } from "./limits.js";
 import { serveMcp } from "./mcp.js";
 import { installExtension, pairingToken } from "./pairing.js";
 import { checkSessionName, routinesFolder, pureBrowserHome } from "./paths.js";
-import { RoutineFiles } from "./routine/file.js";
 import { lesson } from "./routine/lesson.js";
-import { Records } from "./routine/record.js";
-import { Routines } from "./routine/store.js";
 import { ended } from "./routine/terminal.js";
 
 /** Exit codes. */

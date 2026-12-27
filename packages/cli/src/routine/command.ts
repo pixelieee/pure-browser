@@ -1,13 +1,11 @@
 // The `routine` command: what was done in this session, and routines made of it. Its arguments, and which of them each
 // verb takes.
+import { type Admit, type Routine, type Routines, type Values, notRoutine } from "@pure-browser/routines";
 import type { Args, Param } from "../args.js";
 import type { Command, Output } from "../commands.js";
-import type { Limits } from "../limits.js";
+import { type Limits, admitFile, admitUrl } from "../limits.js";
 import type { Session } from "../session.js";
 import { recordLine, routineList, routineReport, runReport } from "./report.js";
-import { type Routine, notRoutine } from "./routine.js";
-import type { Values } from "./slot.js";
-import type { Routines } from "./store.js";
 
 interface Deed {
   /** Its arguments besides `do`; the first ones are required. */
@@ -54,7 +52,8 @@ const DEEDS: Record<string, Deed> = {
         page,
       } = args as { parameters?: Values; irreversible?: number[]; from?: number; page?: string };
       const options = { values: parameters, irreversible, from, ...(page === undefined ? {} : { page }) };
-      const context = { browser: await session.browser(), limits, ...(signal ? { signal } : {}) };
+      const admit: Admit = { url: (address) => admitUrl(address, limits), file: (path) => admitFile(path, limits) };
+      const context = { browser: await session.browser(), admit, ...(signal ? { signal } : {}) };
       const report = await routines.run(nameOf(args), options, context);
       const { done, stop, looks, ms } = report.replay;
       const data = {

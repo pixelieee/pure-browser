@@ -13,6 +13,7 @@ This file is the map. The rules for changing the code are in [AGENTS.md](AGENTS.
 |---|---|
 | `protocol` | Types and constants shared by everyone: the outcome model, error codes, action reports, the extension wire format. No code that does I/O. |
 | `driver` | Everything that talks to Chrome: transports, pages, frames, the network log, snapshots and refs, actions, observations, launching Chrome. A library with no CLI. |
+| `routines` | What was done or shown once on a website, kept in a file, repeated, and better with every run; and the teacher that watches a user. A library with no CLI. |
 | `cli` | The `pure-browser` command: one command registry served three ways (command line, a per-session daemon, an MCP server on stdio). |
 | `extension` | The Chrome extension: a thin relay from the host to `chrome.debugger`, for tabs the host opened. No browser logic. |
 | `bench` | Evaluation: fixture sites with known hazards, a fault-injecting proxy, tasks, agent adapters (pi, pure) and scoring against server-side truth. |
@@ -23,7 +24,8 @@ This file is the map. The rules for changing the code are in [AGENTS.md](AGENTS.
 |---|---|
 | `protocol` | nothing of ours |
 | `driver` | `protocol` |
-| `cli` | `driver`, `protocol` |
+| `routines` | `driver`, `protocol` |
+| `cli` | `routines`, `driver`, `protocol` |
 | `extension` | `protocol` |
 | `bench` | `driver`, `protocol` |
 
@@ -127,7 +129,8 @@ waits for every image, which an agent does not need.
 
 ## Routines
 
-The design is in [docs/ROUTINES.md](docs/ROUTINES.md). The code is in `packages/cli/src/routine`:
+The design is in [docs/ROUTINES.md](docs/ROUTINES.md). `packages/routines` does the work, for any program; what a caller may open
+and read is given to it. The files in `packages/cli/src/routine` are the input and output of the command line:
 
 | File | Its one job |
 |---|---|
@@ -137,8 +140,9 @@ The design is in [docs/ROUTINES.md](docs/ROUTINES.md). The code is in `packages/
 | `replay`, `perform` | Repeats a plan step by step, each through the same actions as a command. |
 | `improve` | What the runs change in a routine, and the way back. |
 | `file`, `store` | One file for each routine in `~/.pure-browser/routines`; what can be done with them. A change reads and writes the file under a lock file, since several sessions share the folder. A run holds no lock: it learns only when the version that it ran is still the one to run. |
-| `teacher`, `lesson`, `terminal` | `pure-browser teach`: turns what a user does into records, and talks to them. In a process and with a browser connection of its own; neither the daemon nor the MCP server can start it. |
-| `command`, `report` | The `routine` command, and its words. |
+| `teacher`, `words` | Turns what a user does into records; a step in words. |
+| cli: `lesson`, `terminal` | `pure-browser teach`: talks to the user while the teacher watches. In a process and with a browser connection of its own; neither the daemon nor the MCP server can start it. |
+| cli: `command`, `report` | The `routine` command, and its words. |
 
 Every action that goes through the registry is recorded, so a routine can be made after the fact. `eval` is not recorded.
 A file is data from outside: it is checked when it is read, and names are judged again when it runs.

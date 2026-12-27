@@ -2,10 +2,8 @@
 // a key in this terminal.
 import { setTimeout as delay } from "node:timers/promises";
 import type { Browser } from "@pure-browser/driver";
+import { type Routines, type Shown, Teacher, notRoutine } from "@pure-browser/routines";
 import { routineReport } from "./report.js";
-import { notRoutine } from "./routine.js";
-import type { Routines } from "./store.js";
-import { type Shown, Teacher } from "./teacher.js";
 
 /** What a lesson needs of the terminal. */
 export interface LessonContext {

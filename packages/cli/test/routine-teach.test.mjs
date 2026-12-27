@@ -10,10 +10,8 @@ import { PassThrough } from "node:stream";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { actions, connect, elements, findChrome } from "@pure-browser/driver";
-import { RoutineFiles } from "../dist/routine/file.js";
+import { Records, RoutineFiles, Routines } from "@pure-browser/routines";
 import { lesson } from "../dist/routine/lesson.js";
-import { Records } from "../dist/routine/record.js";
-import { Routines } from "../dist/routine/store.js";
 import { ended } from "../dist/routine/terminal.js";
 import { startHarness } from "./routine-harness.mjs";
 

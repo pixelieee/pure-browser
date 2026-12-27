@@ -1,0 +1,28 @@
+{
+  "name": "@pure-browser/routines",
+  "version": "0.1.0",
+  "description": "Routines: tasks on a website that were done or shown once, repeated with one call, and better with every run.",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "test": "node --test --test-timeout=60000 test/*.test.mjs"
+  },
+  "dependencies": {
+    "@pure-browser/protocol": "0.1.0",
+    "@pure-browser/driver": "0.1.0"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

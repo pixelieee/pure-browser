@@ -5,12 +5,12 @@ import { mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { RoutineFiles } from "../dist/routine/file.js";
-import { Records } from "../dist/routine/record.js";
-import { Routines } from "../dist/routine/store.js";
+import { RoutineFiles } from "../dist/file.js";
+import { Records } from "../dist/record.js";
+import { Routines } from "../dist/store.js";
 
 const PLAN = { parameters: [], steps: [{ kind: "user", why: "look" }] };
-const url = (file) => JSON.stringify(new URL(`../dist/routine/${file}.js`, import.meta.url).href);
+const url = (file) => JSON.stringify(new URL(`../dist/${file}.js`, import.meta.url).href);
 /** Saves the routine `x` ten times. */
 const WRITER = `import { RoutineFiles } from ${url("file")}; import { Records } from ${url("record")}; import { Routines } from ${url("store")};
 const routines = new Routines(new RoutineFiles(process.argv[1]), new Records());

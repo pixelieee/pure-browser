@@ -13,7 +13,6 @@ import {
   toErrorInfo,
   toRequestEffect,
 } from "@pure-browser/driver";
-import { type Limits, admitFile, admitUrl } from "../limits.js";
 import { perform } from "./perform.js";
 import { type ActionRecord, type Asked, type Records, caused, originOf, recorded } from "./record.js";
 import { risk } from "./risk.js";
@@ -31,11 +30,17 @@ export interface ReplayOptions {
   irreversible: readonly number[];
 }
 
+/** What the caller of a run may open and read. Each gives the address or the path to use, or throws NOT_ALLOWED. */
+export interface Admit {
+  url(address: string): string;
+  file(path: string): Promise<string>;
+}
+
 /** What a run needs besides its plan. */
 export interface ReplayContext {
   browser: Browser;
   records: Records;
-  limits: Limits;
+  admit: Admit;
   signal?: AbortSignal;
   /** How long a step waits for its element to appear, in ms. Default 10 s. */
   patience?: number;
@@ -151,12 +156,12 @@ class Player {
 
   /** Throws NOT_ALLOWED when a step needs an address or a file that this caller may not use. */
   async admit(): Promise<void> {
-    const { limits } = this.context;
+    const { admit } = this.context;
     const { values } = this.options;
     for (const { step, number } of this.steps()) {
       if (step.kind !== "act" || !step.value) continue;
-      if (step.do === "open") this.admitted.set(number, admitUrl(step.origin + fillSlot(step.value, values, true), limits));
-      if (step.do === "upload") this.admitted.set(number, await admitFile(fillSlot(step.value, values), limits));
+      if (step.do === "open") this.admitted.set(number, admit.url(step.origin + fillSlot(step.value, values, true)));
+      if (step.do === "upload") this.admitted.set(number, await admit.file(fillSlot(step.value, values)));
     }
   }
 
