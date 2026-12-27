@@ -1,10 +1,11 @@
 // What can be done with routines: make one from what was done, and repeat it, mend a step, go
 // back a version. Joins the records, the files, the run and what is learned from it.
+import { isDeepStrictEqual } from "node:util";
 import type { RoutineFiles } from "./file.js";
 import { type Learned, learn, mend, overwrite, restore, versionToRun } from "./improve.js";
 import type { ActionRecord, Records } from "./record.js";
 import { type Replay, type ReplayContext, type ReplayOptions, replay } from "./replay.js";
-import { type Plan, type Routine, type Version, notRoutine, toPlan } from "./routine.js";
+import { type Plan, type Routine, type Run, type Version, notRoutine, toPlan } from "./routine.js";
 import type { Values } from "./slot.js";
 
 /** What came of a run. */
@@ -13,6 +14,8 @@ export interface RunReport {
   version: Version;
   replay: Replay;
   learned: Learned;
+  /** Why nothing could be learned from the run, when that was meant to be. */
+  unlearned?: string;
 }
 
 /** Whether a run says something about the routine, and not only about what the user wants or where the page was. */
@@ -49,12 +52,14 @@ export class Routines {
   }
 
   /** Writes a plan under a name. One that exists gets it as its next version, so that nothing is lost. */
-  async keep(name: string, plan: Plan, text: string): Promise<Routine> {
-    const old = await this.files.read(name);
-    if (old) overwrite(old, plan, text);
-    const routine: Routine = old ?? { format: 1, name, current: { number: 1, changes: [], plan }, before: [], refuted: [], runs: [] };
-    await this.files.write(routine);
-    return routine;
+  keep(name: string, plan: Plan, text: string): Promise<Routine> {
+    return this.files.alone(name, async () => {
+      const old = await this.files.read(name);
+      if (old) overwrite(old, plan, text);
+      const routine: Routine = old ?? { format: 1, name, current: { number: 1, changes: [], plan }, before: [], refuted: [], runs: [] };
+      await this.files.write(routine);
+      return routine;
+    });
   }
 
   /** Repeats a routine. Throws INVALID_INPUT when its parameters are not given, NOT_ALLOWED when the caller may not do a step. */
@@ -71,29 +76,46 @@ export class Routines {
     if (options.from < 1 || options.from > steps.length) throw notRoutine(`It has the steps 1 to ${steps.length}.`);
     this.lastValues.set(name, options.values);
     const result = await replay({ ...context, records: this.records }, version.plan, options);
-    let learned: Learned = {};
-    if (!partial && tells(result)) {
-      const { looks, ms, stop, learned: steps } = result;
-      learned = learn(routine, { at: new Date().toISOString(), version: version.number, done: !stop, looks, ms, steps });
+    const report = { routine, version, replay: result, learned: {} };
+    if (partial || !tells(result)) return report;
+    const { looks, ms, stop } = result;
+    const run: Run = { at: new Date().toISOString(), version: version.number, done: !stop, looks, ms, steps: result.learned };
+    // The run has already sent what it sent, so a file that cannot be written must not hide its report.
+    return this.learnFrom(name, version, run).then(
+      (learned) => ({ ...report, learned }),
+      (error: unknown) => ({ ...report, unlearned: error instanceof Error ? error.message : String(error) }),
+    );
+  }
+
+  /** Takes a run into the routine as it is now. One that was changed during the run can learn nothing from it. */
+  private learnFrom(name: string, version: Version, run: Run): Promise<Learned> {
+    return this.files.alone(name, async () => {
+      const routine = await this.get(name);
+      if (!isDeepStrictEqual(versionToRun(routine), version)) throw notRoutine("The routine was changed during the run.");
+      const learned = learn(routine, run);
       await this.files.write(routine);
-    }
-    return { routine, version, replay: result, learned };
+      return learned;
+    });
   }
 
   /** Lets a step go to the element of an action that was done by hand. The next run from the beginning tries it. */
-  async mend(name: string, step: number, action: number): Promise<Version> {
-    const routine = await this.get(name);
-    const version = mend(routine, step, this.record(action), this.lastValues.get(name) ?? {});
-    await this.files.write(routine);
-    return version;
+  mend(name: string, step: number, action: number): Promise<Version> {
+    return this.files.alone(name, async () => {
+      const routine = await this.get(name);
+      const version = mend(routine, step, this.record(action), this.lastValues.get(name) ?? {});
+      await this.files.write(routine);
+      return version;
+    });
   }
 
   /** Goes back one version. */
-  async restore(name: string): Promise<Routine> {
-    const routine = await this.get(name);
-    restore(routine);
-    await this.files.write(routine);
-    return routine;
+  restore(name: string): Promise<Routine> {
+    return this.files.alone(name, async () => {
+      const routine = await this.get(name);
+      restore(routine);
+      await this.files.write(routine);
+      return routine;
+    });
   }
 
   private record(number: number): ActionRecord {

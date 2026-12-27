@@ -33,3 +33,5 @@
   variables and the MCP entry; `pure-browser extension`, and load the folder that it prints in chrome://extensions.
 - An action reports a change anywhere on the page, not only in the first 500 lines of the snapshot, and says so when the
   page could not be read after it.
+- A routine that is restored, mended or saved while a run of it goes on keeps that change, also when it comes from another
+  session. The end of the run used to write the old file back.

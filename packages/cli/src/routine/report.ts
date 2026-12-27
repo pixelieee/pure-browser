@@ -89,7 +89,7 @@ function learnedLines({ kept, dropped, next }: Learned): string[] {
 }
 
 /** The report of a run: a line for each step, what each sent, and what to do about the one that it stopped at. */
-export function runReport({ routine, version, replay, learned }: RunReport, options: ReplayOptions): string {
+export function runReport({ routine, version, replay, learned, unlearned }: RunReport, options: ReplayOptions): string {
   const { steps } = version.plan;
   const { stop, done, late, looks, ms, page } = replay;
   const count = `${done.length} step${done.length === 1 ? "" : "s"}`;
@@ -107,6 +107,7 @@ export function runReport({ routine, version, replay, learned }: RunReport, opti
   }
   if (late.length) lines.push(...formatEffects({ writes: late, opened: [], reads: 0 }).map((text) => `after its step, ${text}`));
   if (page && !page.closed) lines.push(`page: ${page.id} ${page.url}`);
+  if (unlearned) lines.push(`Nothing was learned from this run: ${unlearned}`);
   return [...lines, ...learnedLines(learned)].join("\n");
 }
 

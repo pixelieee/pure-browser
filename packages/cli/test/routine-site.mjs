@@ -86,7 +86,8 @@ const PAGES = {
     ),
 };
 
-/** Starts the site. `sent` has what it accepted, oldest first; `fails` makes it refuse what it is sent. */
+/** Starts the site. `sent` has what it accepted, oldest first; `fails` makes it refuse what it is sent, and
+ * `asked` is waited for before it answers a write. */
 export async function startSite() {
   const site = { sent: [], label: "Save", fails: false, turns: 0, gets: [] };
   const server = createServer(async (request, response) => {
@@ -97,6 +98,7 @@ export async function startSite() {
       const known = PAGES[pathname] ?? (pathname.startsWith("/app/") ? PAGES["/app"] : undefined);
       return known ? answer(200, known(site)) : answer(404, "");
     }
+    await site.asked?.(pathname);
     let body = "";
     for await (const chunk of request) body += chunk;
     if (site.fails) return answer(500, "");

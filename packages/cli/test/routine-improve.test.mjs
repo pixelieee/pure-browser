@@ -76,7 +76,7 @@ describe("routines that get better", { skip: chrome ? false : "no Chrome found (
     ({ close, site, ok, refused, agent, run, file } = await startHarness());
   });
   after(() => close?.());
-  beforeEach(() => Object.assign(site, { sent: [], label: "Save", fails: false }));
+  beforeEach(() => Object.assign(site, { sent: [], label: "Save", fails: false, asked: undefined }));
 
   test("a form is read fewer times, and is filled in as before", async () => {
     const steps = await agent(
@@ -139,5 +139,26 @@ describe("routines that get better", { skip: chrome ? false : "no Chrome found (
       (await ok("routine", { do: "restore", name: "short" })).text,
       /^Back to the version before\. short: 3 steps .* version 1\n[\s\S]*3\. click on button "Save"/,
     );
+  });
+
+  test("a version that is brought back during a run stays, and the run still tells what it did", async () => {
+    const steps = await agent(
+      ["open", undefined, { url: `${site.origin}/form` }],
+      ["fill", '"Name"', { text: "Ada" }],
+      ["click", 'button "Save"', {}],
+    );
+    const save = () => ok("routine", { do: "save", name: "twice", steps, parameters: { who: "Ada" } });
+    await save();
+    assert.equal((await save()).data.current.number, 2);
+    site.take();
+    let restored;
+    site.asked = async () => {
+      restored ??= (await ok("routine", { do: "restore", name: "twice" })).data;
+    };
+    const { text } = await run("twice", { who: "Bo" });
+    assert.equal(restored.current.number, 1);
+    assert.match(text, /^twice: done, 3 steps[\s\S]*Nothing was learned from this run: The routine was changed during the run\.$/);
+    assert.equal(site.take()[0].name, "Bo");
+    assert.deepEqual(JSON.parse(await readFile(file("twice"), "utf8")), restored);
   });
 });

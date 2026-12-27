@@ -136,7 +136,7 @@ The design is in [docs/ROUTINES.md](docs/ROUTINES.md). The code is in `packages/
 | `secrets`, `risk` | What must not be kept; what may be impossible to undo. Both by words, so both are guesses on the careful side. |
 | `replay`, `perform` | Repeats a plan step by step, each through the same actions as a command. |
 | `improve` | What the runs change in a routine, and the way back. |
-| `file`, `store` | One file for each routine in `~/.pure-browser/routines`; what can be done with them. |
+| `file`, `store` | One file for each routine in `~/.pure-browser/routines`; what can be done with them. A change reads and writes the file under a lock file, since several sessions share the folder. A run holds no lock: it learns only when the version that it ran is still the one to run. |
 | `teacher`, `lesson`, `terminal` | `pure-browser teach`: turns what a user does into records, and talks to them. In a process and with a browser connection of its own; neither the daemon nor the MCP server can start it. |
 | `command`, `report` | The `routine` command, and its words. |
 

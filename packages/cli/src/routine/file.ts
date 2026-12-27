@@ -1,13 +1,16 @@
 // Routines on disk, one file each. They are read like anything else from outside: a file that is not a routine is an
 // error, not a guess.
-import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { PureBrowserError } from "@pure-browser/driver";
 import { VERBS } from "./record.js";
 import { type Routine, notRoutine } from "./routine.js";
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const PREFIX = "routine-";
+/** A lock is held for one read and one write. One this old was left by a process that was killed. */
+const LOCK_MS = 10_000;
 
 type Fields = Record<string, unknown>;
 const isFields = (value: unknown): value is Fields => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -121,7 +124,34 @@ export class RoutineFiles {
     return data;
   }
 
-  /** Writes a routine in the place of the one of its name. */
+  /**
+   * Does `work` while nobody else changes the routine of this name, in this process or another. Whoever writes what it
+   * has read does both inside, else it could undo what was written in between.
+   */
+  async alone<T>(name: string, work: () => Promise<T>): Promise<T> {
+    const lock = `${this.path(name)}.lock`;
+    await mkdir(this.folder, { recursive: true });
+    const deadline = Date.now() + 2 * LOCK_MS;
+    for (;;) {
+      try {
+        await writeFile(lock, "", { flag: "wx", mode: 0o600 });
+        break;
+      } catch (error) {
+        // Windows says EPERM while the last holder's file is on its way out.
+        if (!["EEXIST", "EPERM"].includes(String((error as NodeJS.ErrnoException).code)) || Date.now() > deadline) throw error;
+        const held = await stat(lock).catch(() => undefined);
+        if (held && Date.now() - held.mtimeMs > LOCK_MS) await rm(lock, { force: true });
+        else await delay(10);
+      }
+    }
+    try {
+      return await work();
+    } finally {
+      await rm(lock, { force: true });
+    }
+  }
+
+  /** Writes a routine in the place of the one of its name. Called inside `alone`. */
   async write(routine: Routine): Promise<void> {
     const file = this.path(routine.name);
     const temporary = `${file}.${process.pid}.new`;
