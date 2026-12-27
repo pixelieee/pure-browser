@@ -129,7 +129,8 @@ describe("teaching", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHRO
       await user.type("Ada Moss", "textbox", "Name");
       await user.press("Tab");
       await actions.type(user.page(), { text: "ada@example.test" });
-      await user.press("ArrowDown", "combobox", "Colour");
+      // By its first letter: an arrow key opens a menu of the system on macOS, which no input event reaches.
+      await user.press("b", "combobox", "Colour");
       await user.click("checkbox", "News");
       await user.click("button", "Save");
     });
