@@ -62,7 +62,8 @@ describe("watch", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHROME)
       <div role=switch tabindex=0 aria-checked=true aria-label="Mail" onclick="this.ariaChecked='false'">x</div><button>End</button>`);
     await actions.type(page, { target: "label:first-child input", text: "Ada" });
     await actions.click(page, { target: "#l" });
-    await actions.press(page, { target: "select", keys: "ArrowDown" });
+    // The first letter chooses on every system. An arrow key opens a menu of the system on macOS, which no input event reaches.
+    await actions.press(page, { target: "select", keys: "l" });
     await actions.click(page, { target: "div" });
     await actions.click(page, { target: "button" });
     assert.deepEqual(await until(5), [
