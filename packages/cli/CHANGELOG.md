@@ -20,3 +20,5 @@
 - Breaking: `eval` is off, `open` takes only `http`, `https` and `about` addresses, and `upload` and `screenshot --out`
   are limited to the working folder. `WEBHAND_ALLOW` and `WEBHAND_DIR` change that. Relative paths start in the caller's
   folder; they used to start where the daemon had been started.
+- `routine` saves what was done in a session as a routine, with names for the texts that change: `history`, `save`, `list`,
+  `show`. It cannot be run yet.

@@ -10,7 +10,7 @@ import { validate } from "./args.js";
 import type { RunResult } from "./client.js";
 import { errorText, findCommand } from "./commands.js";
 import { limitsOf } from "./limits.js";
-import { type DaemonState, sessionFiles } from "./paths.js";
+import { type DaemonState, routinesFolder, sessionFiles } from "./paths.js";
 import { Session } from "./session.js";
 
 /** Options for runDaemon. */
@@ -62,7 +62,7 @@ function tokenMatches(header: string | undefined, token: string): boolean {
 /** Starts a daemon and publishes its state file. */
 export async function runDaemon(options: DaemonOptions): Promise<DaemonHandle> {
   const files = sessionFiles(options.home, options.session);
-  const session = new Session(options.session, options.target);
+  const session = new Session(options.session, options.target, routinesFolder(options.home));
   const token = randomBytes(24).toString("hex");
   const idleMs = options.idleMs ?? 30 * 60_000;
   let idleTimer: NodeJS.Timeout | undefined;

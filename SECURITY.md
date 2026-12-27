@@ -26,6 +26,9 @@ logins, so the boundaries below matter.
 - **Files, addresses and scripts.** `upload` reads and `screenshot --out` writes only inside the working folder, links
   followed; `open` takes only `http`, `https` and `about` addresses; `eval` is off. The user lifts a limit in the
   environment of the CLI or the MCP server (`WEBHAND_DIR`, `WEBHAND_ALLOW`). No command and no page can.
+- **Routines.** A file in `~/.webhand/routines` has no password, code, card number or token, as far as
+  their looks and the names of fields tell. What an agent did is kept in the daemon's memory to save it later, the texts it
+  typed included, but not those of password, code and card fields.
 - **Page text.** What a page wrote (snapshots, text, response bodies, script results, page changes) is given to the model
   between marks that carry a random id, so the page cannot write the end mark; titles, dialog messages and element names
   are quoted. The MCP instructions and `webhand help` say that such text is data, not instructions.

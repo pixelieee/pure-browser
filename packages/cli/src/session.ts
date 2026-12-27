@@ -2,6 +2,9 @@
 // at a time, so two callers never interleave input. Commands that name no page also run in the order they came, since
 // each may change which page is current. A command that names a page waits for that page only, so a stuck page holds up
 // nobody else.
+import { RoutineFiles } from "./routine/file.js";
+import { Records } from "./routine/record.js";
+import { Routines } from "./routine/store.js";
 import { type Browser, type BrowserTarget, type Connection, type Page, RefCounter, cancelled, connect } from "@webhand/driver";
 
 /**
@@ -21,10 +24,17 @@ export class Session {
   /** Outlives a connection: after a reconnect, refs read in the lost browser are stale, not other elements. */
   private readonly refs = new RefCounter();
 
+  /** What was done in this session, and the user's routines. */
+  readonly routines: Routines;
+
   constructor(
     readonly name: string,
     readonly target: BrowserTarget,
-  ) {}
+    /** The folder of the user's routines. */
+    routinesFolder: string,
+  ) {
+    this.routines = new Routines(new RoutineFiles(routinesFolder), new Records());
+  }
 
   /** True once a browser is connected. */
   get connected(): boolean {

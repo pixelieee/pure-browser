@@ -5,6 +5,8 @@ import { type Page, WebhandError, actions, cancelled, observe } from "@webhand/d
 import type { Args, Param } from "./args.js";
 import { formatError, formatPage, formatReport, pageContent } from "./format.js";
 import { type Limits, admitFile, admitScript, admitUrl } from "./limits.js";
+import { ROUTINE } from "./routine/command.js";
+import { type Asked, type How, type Verb, aim, recorded } from "./routine/record.js";
 import type { Session, Waits } from "./session.js";
 
 /** What a command returns: text for a model, data for --json, and an optional image. */
@@ -101,7 +103,40 @@ function actOptions(args: Args): { settleMs?: number } {
   return settle === undefined ? {} : { settleMs: settle };
 }
 
-function action(name: string, summary: string, params: Param[], run: (page: Page, args: Args) => Promise<ActionReport>): Command {
+/** What a command asks for, as a routine would repeat it. */
+function askedFor(verb: Verb, args: Args, page: Page): Asked {
+  const text = { text: str(args, "text") };
+  const value = {
+    fill: text,
+    type: text,
+    press: { text: str(args, "keys") },
+    select: { text: str(args, "value") },
+    upload: { text: (args.files as string[] | undefined)?.length === 1 ? (args.files as string[])[0] : undefined },
+    scroll: { text: `${args.direction}${args.amount === undefined ? "" : ` ${args.amount}`}` },
+    dialog: { text: str(args, "choice") },
+    open: { text: str(args, "url") },
+  }[verb as string]?.text;
+  const how: How = {
+    ...(args.double ? { double: true } : {}),
+    ...(args.right ? { right: true } : {}),
+    ...(str(args, "modifiers") ? { modifiers: str(args, "modifiers") as string } : {}),
+  };
+  const answer = str(args, "text");
+  return {
+    do: verb,
+    ...(value === undefined ? {} : { value }),
+    ...(Object.keys(how).length ? { how } : {}),
+    ...(verb === "dialog" && page.dialog ? { dialog: { ...page.dialog, ...(answer === undefined ? {} : { answer }) } } : {}),
+  };
+}
+
+/** Runs an action, and keeps it for a routine. */
+async function doAction(session: Session, page: Page, verb: Verb, args: Args, run: () => Promise<ActionReport>): Promise<ActionReport> {
+  const asked = askedFor(verb, args, page);
+  return (await recorded(session.routines.records, page, asked, () => aim(page, asked, str(args, "target"), str(args, "epoch")), run)).report;
+}
+
+function action(name: Verb | "eval", summary: string, params: Param[], run: (page: Page, args: Args) => Promise<ActionReport>): Command {
   return {
     name,
     summary,
@@ -109,7 +144,7 @@ function action(name: string, summary: string, params: Param[], run: (page: Page
     acts: true,
     run: async (session, args) => {
       const page = await session.page(str(args, "page"));
-      return reportAction(page, args, () => run(page, args));
+      return reportAction(page, args, () => (name === "eval" ? run(page, args) : doAction(session, page, name, args, () => run(page, args))));
     },
   };
 }
@@ -130,7 +165,7 @@ export const COMMANDS: Command[] = [
     admit: (args, limits) => ({ ...args, url: admitUrl(str(args, "url") as string, limits) }),
     run: async (session, args, signal) => {
       const browser = await session.browser();
-      const go = (page: Page) => actions.navigate(page, str(args, "url") as string, actOptions(args));
+      const go = (page: Page) => doAction(session, page, "open", args, () => actions.navigate(page, str(args, "url") as string, actOptions(args)));
       let report: ActionReport;
       if (args.new || browser.list().length === 0) {
         if (signal?.aborted) throw cancelled();
@@ -409,6 +444,7 @@ export const COMMANDS: Command[] = [
       return { text: `${pageContent(body.body)}${body.truncated ? "\n… truncated" : ""}`, data: body };
     },
   },
+  ROUTINE,
   {
     name: "tabs",
     summary: "List the pages this session opened; * marks the current one.",

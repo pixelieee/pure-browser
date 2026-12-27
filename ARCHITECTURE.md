@@ -119,6 +119,21 @@ waits for every image, which an agent does not need.
   Points are translated through same-process frames in the page and through out-of-process frame owners on the
   host.
 
+## Routines
+
+The design is in [docs/ROUTINES.md](docs/ROUTINES.md). The code is in `packages/cli/src/routine`:
+
+| File | Its one job |
+|---|---|
+| `record` | Records what an action was asked to do, on which element, and what it caused. In memory, for each session. |
+| `routine`, `slot` | What a routine is, and how records become one; texts with parameters in them. |
+| `secrets`, `risk` | What must not be kept; what may be impossible to undo. Both by words, so both are guesses on the careful side. |
+| `file`, `store` | One file for each routine in `~/.webhand/routines`; what can be done with them. |
+| `command`, `report` | The `routine` command, and its words. |
+
+Every action that goes through the registry is recorded, so a routine can be made after the fact. `eval` is not recorded.
+A file is data from outside: it is checked when it is read.
+
 ## Reaching Chrome
 
 | Mode | Transport | When |

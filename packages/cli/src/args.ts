@@ -5,7 +5,8 @@ import { WebhandError } from "@webhand/driver";
 /** One parameter of a command. */
 export interface Param {
   name: string;
-  type: "string" | "number" | "boolean" | "strings";
+  /** `texts` is an object of strings; on a command line `name=text`, once for each. */
+  type: "string" | "number" | "boolean" | "strings" | "numbers" | "texts";
   description: string;
   required?: boolean;
   /** Taken from the next free positional argument on a command line. */
@@ -51,7 +52,10 @@ export function parseArgv(words: string[], params: Param[]): Args {
     }
     const value = inline ?? words[++index];
     if (value === undefined) throw new WebhandError("INVALID_INPUT", `--${rawName} needs a value.`);
-    args[name] = param.type === "strings" ? [...((args[name] as string[] | undefined) ?? []), value] : value;
+    if (param.type === "strings") args[name] = [...((args[name] as string[] | undefined) ?? []), value];
+    else if (param.type === "numbers") args[name] = [...((args[name] as string[] | undefined) ?? []), ...value.split(",")];
+    else if (param.type === "texts") args[name] = { ...(args[name] as Args | undefined), ...nameAndText(value, rawName) };
+    else args[name] = value;
   }
   const slots = params.filter((param) => param.positional);
   for (let index = 0; index < positional.length; index++) {
@@ -65,6 +69,12 @@ export function parseArgv(words: string[], params: Param[]): Args {
     args[param.name] = positional[index];
   }
   return validate(args, params);
+}
+
+function nameAndText(word: string, option: string): Args {
+  const end = word.indexOf("=");
+  if (end < 1) throw new WebhandError("INVALID_INPUT", `--${option} needs a name and a text, such as who=Ada.`);
+  return { [word.slice(0, end)]: word.slice(end + 1) };
 }
 
 /** Checks and coerces a JSON argument object. Unknown keys are an error, so typos do not pass silently. */
@@ -96,6 +106,16 @@ export function validate(input: Args, params: Param[]): Args {
       case "strings":
         out[param.name] = (Array.isArray(value) ? value : [value]).map(String);
         break;
+      case "numbers": {
+        const numbers = (Array.isArray(value) ? value : [value]).map(Number);
+        if (!numbers.every(Number.isInteger)) throw new WebhandError("INVALID_INPUT", `${param.name} must be whole numbers.`);
+        out[param.name] = numbers;
+        break;
+      }
+      case "texts":
+        if (typeof value !== "object" || Array.isArray(value)) throw new WebhandError("INVALID_INPUT", `${param.name} must be an object of texts.`);
+        out[param.name] = Object.fromEntries(Object.entries(value).map(([name, text]) => [name, String(text)]));
+        break;
       default:
         out[param.name] = String(value);
     }
@@ -106,12 +126,20 @@ export function validate(input: Args, params: Param[]): Args {
   return out;
 }
 
+const SCHEMA: Record<Param["type"], Record<string, unknown>> = {
+  string: { type: "string" },
+  number: { type: "number" },
+  boolean: { type: "boolean" },
+  strings: { type: "array", items: { type: "string" } },
+  numbers: { type: "array", items: { type: "integer" } },
+  texts: { type: "object", additionalProperties: { type: "string" } },
+};
+
 /** JSON Schema of a parameter list, for MCP tools/list. */
 export function jsonSchema(params: Param[]): Record<string, unknown> {
   const properties: Record<string, unknown> = {};
   for (const param of params) {
-    const base = param.type === "strings" ? { type: "array", items: { type: "string" } } : { type: param.type };
-    properties[param.name] = { ...base, description: param.description, ...(param.enum ? { enum: param.enum } : {}) };
+    properties[param.name] = { ...SCHEMA[param.type], description: param.description, ...(param.enum ? { enum: param.enum } : {}) };
   }
   const required = params.filter((param) => param.required).map((param) => param.name);
   return { type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false };
@@ -125,7 +153,11 @@ export function usage(name: string, params: Param[]): string {
   }
   for (const param of params) {
     if (param.positional) continue;
-    parts.push(param.type === "boolean" ? `[--${kebab(param.name)}]` : `[--${kebab(param.name)} <${param.type === "number" ? "n" : "value"}>]`);
+    parts.push(
+      param.type === "boolean"
+        ? `[--${kebab(param.name)}]`
+        : `[--${kebab(param.name)} <${{ number: "n", numbers: "n,n", texts: "name=text" }[param.type as string] ?? "value"}>]`,
+    );
   }
   return parts.join(" ");
 }

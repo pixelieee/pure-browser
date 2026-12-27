@@ -20,6 +20,11 @@ export function sessionFiles(home: string, session: string): { state: string; lo
   return { state: join(home, `daemon-${session}.json`), log: join(home, `daemon-${session}.log`) };
 }
 
+/** The folder with one file for each routine. */
+export function routinesFolder(home: string): string {
+  return join(home, "routines");
+}
+
 /** What a running daemon publishes in its state file. The file is readable by the user only. */
 export interface DaemonState {
   pid: number;

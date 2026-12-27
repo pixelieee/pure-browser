@@ -16,7 +16,7 @@ const chrome = findChrome();
 
 describe("session order", () => {
   test("commands that name no page run in the order they came, and one that waits for nothing does not", async () => {
-    const session = new Session("t", { kind: "cdp", url: "http://127.0.0.1:9" });
+    const session = new Session("t", { kind: "cdp", url: "http://127.0.0.1:9" }, "nowhere");
     const ran = [];
     let release;
     const held = new Promise((resolve) => {
