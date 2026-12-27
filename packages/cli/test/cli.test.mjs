@@ -260,7 +260,8 @@ describe("daemon start", () => {
         child.stdout.on("data", (chunk) => {
           text += chunk;
         });
-        const timer = setTimeout(() => reject(new Error("the output pipe stayed open")), 20_000);
+        // A daemon that has the pipe keeps it for its whole life, so there is time for a slow start of PowerShell.
+        const timer = setTimeout(() => reject(new Error("the output pipe stayed open")), 45_000);
         child.on("close", () => {
           clearTimeout(timer);
           resolve(text);

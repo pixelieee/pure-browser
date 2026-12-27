@@ -48,11 +48,9 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
     });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     try {
-      const started = Date.now();
-      const report = await actions.navigate(page, `http://127.0.0.1:${server.address().port}/`);
-      const took = Date.now() - started;
+      // The 6 s begin when the page answers: what a new Chrome needs for its first page says nothing about settling.
+      const report = await actions.navigate(page, `http://127.0.0.1:${server.address().port}/`, { settleMs: 6000 });
       assert.equal(report.settled, true);
-      assert.ok(took < 6000, `navigation took ${took} ms`);
       assert.ok((await observe.snapshot(page)).lines.some((line) => line.includes('heading "Ready"')));
     } finally {
       for (const response of hanging) response.destroy();
