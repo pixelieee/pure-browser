@@ -64,6 +64,8 @@ bench               ← driver, protocol
 
 - `node:test` against `dist/`. Hermetic: no network, no sleeps, no real time where a fake clock does.
 - Chrome tests start a headless Chrome and the bench fixture site on loopback, and skip without Chrome.
+- `npm test` stops what takes more than five minutes. On Node 22 that limit counts for each file as a whole, and files that
+  run routines in Chrome take minutes: every step waits until the page is quiet.
 - A bug fix comes with the test that would have caught it.
 
 ## Security
