@@ -1,7 +1,7 @@
 {
-  "name": "@webhand/bench",
+  "name": "@pure-browser/bench",
   "version": "0.1.0",
-  "description": "Evaluates webhand with real agents (pi, pure) on local fixture sites, with fault injection.",
+  "description": "Evaluates pure-browser with real agents (pi, pure) on local fixture sites, with fault injection.",
   "private": true,
   "type": "module",
   "main": "dist/index.js",
@@ -19,13 +19,13 @@
     "test": "node --test --test-timeout=60000 test/*.test.mjs"
   },
   "dependencies": {
-    "@webhand/protocol": "0.1.0",
-    "@webhand/driver": "0.1.0"
+    "@pure-browser/protocol": "0.1.0",
+    "@pure-browser/driver": "0.1.0"
   },
   "engines": {
     "node": ">=22.13"
   },
   "bin": {
-    "webhand-bench": "dist/main.js"
+    "pure-browser-bench": "dist/main.js"
   }
 }

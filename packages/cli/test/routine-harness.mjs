@@ -9,7 +9,7 @@ import { startSite } from "./routine-site.mjs";
 
 /** Starts everything. Call close() at the end. */
 export async function startHarness() {
-  const home = await mkdtemp(join(tmpdir(), "webhand-routine-"));
+  const home = await mkdtemp(join(tmpdir(), "pure-browser-routine-"));
   const site = await startSite();
   const target = { kind: "launch", headless: true };
   const daemon = await runDaemon({ home, session: "t", browserText: "launch", target, idleMs: 0 });

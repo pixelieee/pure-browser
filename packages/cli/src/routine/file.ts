@@ -2,7 +2,7 @@
 // error, not a guess.
 import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { WebhandError } from "@webhand/driver";
+import { PureBrowserError } from "@pure-browser/driver";
 import { VERBS } from "./record.js";
 import { type Routine, notRoutine } from "./routine.js";
 
@@ -117,7 +117,7 @@ export class RoutineFiles {
     } catch {
       data = undefined;
     }
-    if (!isRoutine(data)) throw new WebhandError("INVALID_INPUT", `${file} cannot be understood as a routine.`);
+    if (!isRoutine(data)) throw new PureBrowserError("INVALID_INPUT", `${file} cannot be understood as a routine.`);
     return data;
   }
 

@@ -1,33 +1,36 @@
-// What a caller lets webhand do beyond driving pages. The limits come from the environment of the CLI or the MCP server,
-// so a user sets them where the agent is configured; no command and no page can change them. The daemon checks every
-// command against them before it runs.
+// What a caller lets pure-browser do beyond driving pages. The limits come from the environment of the CLI or the MCP
+// server, so a user sets them where the agent is configured; no command and no page can change them. The daemon
+// checks every command against them before it runs.
 import { lstat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, parse, basename, relative, resolve } from "node:path";
-import { WebhandError, actions } from "@webhand/driver";
+import { PureBrowserError, actions } from "@pure-browser/driver";
 
 /** The limits of one caller, sent along with each command. */
 export interface Limits {
   /** The only folder that `upload` reads from and `screenshot --out` writes to; relative paths start here. */
   folder?: string;
-  /** From WEBHAND_ALLOW: "eval", "outside-files", and URL schemes such as "file:". */
+  /** From PURE_BROWSER_ALLOW: "eval", "outside-files", and URL schemes such as "file:". */
   allow: string[];
 }
 
 const SCHEMES = ["http:", "https:", "about:"];
-const refuse = (message: string) => new WebhandError("NOT_ALLOWED", message);
+const refuse = (message: string) => new PureBrowserError("NOT_ALLOWED", message);
 
 /**
- * Reads the limits of a caller. The folder is WEBHAND_DIR, else the working folder; but not the home folder or the root
- * of a drive, where a program lands when nobody chose a folder: from there everything would be inside.
+ * Reads the limits of a caller. The folder is PURE_BROWSER_DIR, else the working folder; but not the home folder or
+ * the root of a drive, where a program lands when nobody chose a folder: from there everything would be inside.
  */
 export function limitsFrom(env: NodeJS.ProcessEnv, cwd: string, home = homedir()): Limits {
-  const allow = (env.WEBHAND_ALLOW ?? "").split(",").map((word) => word.trim().toLowerCase());
+  const allow = (env.PURE_BROWSER_ALLOW ?? "").split(",").map((word) => word.trim().toLowerCase());
   const known = allow.filter(Boolean);
   const wrong = known.find((word) => word !== "eval" && word !== "outside-files" && !/^[a-z][a-z0-9+.-]*:$/.test(word));
   if (wrong !== undefined)
-    throw new WebhandError("INVALID_INPUT", `WEBHAND_ALLOW does not know "${wrong}". Use eval, outside-files or a URL scheme such as file:.`);
-  if (env.WEBHAND_DIR) return { folder: resolve(cwd, env.WEBHAND_DIR), allow: known };
+    throw new PureBrowserError(
+      "INVALID_INPUT",
+      `PURE_BROWSER_ALLOW does not know "${wrong}". Use eval, outside-files or a URL scheme such as file:.`,
+    );
+  if (env.PURE_BROWSER_DIR) return { folder: resolve(cwd, env.PURE_BROWSER_DIR), allow: known };
   const nowhere = parse(cwd).root === cwd || relative(home, cwd) === "";
   return nowhere ? { allow: known } : { folder: cwd, allow: known };
 }
@@ -43,7 +46,7 @@ export function limitsOf(value: unknown): Limits {
 
 /** Throws unless the caller may run scripts in the page. */
 export function admitScript(limits: Limits): void {
-  if (!limits.allow.includes("eval")) throw refuse("`eval` is off. Ask the user; they can allow it with WEBHAND_ALLOW=eval.");
+  if (!limits.allow.includes("eval")) throw refuse("`eval` is off. Ask the user; they can allow it with PURE_BROWSER_ALLOW=eval.");
 }
 
 /** The URL to open, in full. Throws unless its scheme is http, https or about, or the user allowed it. */
@@ -51,7 +54,9 @@ export function admitUrl(input: string, limits: Limits): string {
   const url = actions.normalizeUrl(input);
   const { protocol } = new URL(url);
   if (SCHEMES.includes(protocol) || limits.allow.includes(protocol)) return url;
-  throw refuse(`Only http, https and about addresses are opened, not ${protocol} Ask the user; they can allow it with WEBHAND_ALLOW=${protocol}`);
+  throw refuse(
+    `Only http, https and about addresses are opened, not ${protocol} Ask the user; they can allow it with PURE_BROWSER_ALLOW=${protocol}`,
+  );
 }
 
 function isInside(folder: string, path: string): boolean {
@@ -69,10 +74,10 @@ export async function admitFile(file: string, limits: Limits, write = false): Pr
     if (limits.folder || isAbsolute(file)) return path;
     throw refuse(`Give an absolute path: there is no working folder to start ${JSON.stringify(file)} from.`);
   }
-  if (!limits.folder) throw refuse("There is no working folder to limit files to. Ask the user; they can name one with WEBHAND_DIR.");
+  if (!limits.folder) throw refuse("There is no working folder to limit files to. Ask the user; they can name one with PURE_BROWSER_DIR.");
   const real = (existing: string) =>
     realpath(existing).catch(() => {
-      throw new WebhandError("INVALID_INPUT", `File or folder not found: ${existing}.`);
+      throw new PureBrowserError("INVALID_INPUT", `File or folder not found: ${existing}.`);
     });
   const folder = await real(limits.folder);
   // First by name, so that a path outside is refused whether or not something is there.
@@ -83,6 +88,6 @@ export async function admitFile(file: string, limits: Limits, write = false): Pr
     if (!link && isInside(folder, target)) return path;
   }
   throw refuse(
-    `${path} is outside the working folder ${limits.folder}. Ask the user; they can name another folder with WEBHAND_DIR, or allow any with WEBHAND_ALLOW=outside-files.`,
+    `${path} is outside the working folder ${limits.folder}. Ask the user; they can name another folder with PURE_BROWSER_DIR, or allow any with PURE_BROWSER_ALLOW=outside-files.`,
   );
 }

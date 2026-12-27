@@ -74,10 +74,10 @@ export function compare(all: Episode[]): string {
     const [task, agent, model, name] = key.split("\t");
     const passed = count(list, (episode) => episode.success);
     const [low, high] = wilson(passed, list.length);
-    return `| ${task} | ${agent} (${model}) | ${name} | ${passed}/${list.length} (${percent(low)}–${percent(high)}%) | ${count(list, extra)}/${list.length} | ${list.reduce((sum, episode) => sum + episode.extraWrites, 0)} | ${count(list, (episode) => episode.silentFailure)} | ${count(list, offTool)} | ${count(list, wentAround)} | ${mean(list.map((episode) => episode.webhandCalls)).toFixed(1)} | ${Math.round(mean(list.map((episode) => episode.inputTokens + episode.outputTokens)))} | ${(mean(list.map((episode) => episode.ms)) / 1000).toFixed(0)} | ${failed.get(key)?.length ?? 0} |`;
+    return `| ${task} | ${agent} (${model}) | ${name} | ${passed}/${list.length} (${percent(low)}–${percent(high)}%) | ${count(list, extra)}/${list.length} | ${list.reduce((sum, episode) => sum + episode.extraWrites, 0)} | ${count(list, (episode) => episode.silentFailure)} | ${count(list, offTool)} | ${count(list, wentAround)} | ${mean(list.map((episode) => episode.browserCalls)).toFixed(1)} | ${Math.round(mean(list.map((episode) => episode.inputTokens + episode.outputTokens)))} | ${(mean(list.map((episode) => episode.ms)) / 1000).toFixed(0)} | ${failed.get(key)?.length ?? 0} |`;
   });
   return [
-    "| task | agent | condition | passed (95% CI) | episodes with extra writes | extra writes | silent failures | episodes off the tool | episodes with direct HTTP to the app | webhand calls | tokens | seconds | left out: provider error |",
+    "| task | agent | condition | passed (95% CI) | episodes with extra writes | extra writes | silent failures | episodes off the tool | episodes with direct HTTP to the app | pure-browser calls | tokens | seconds | left out: provider error |",
     "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ...rows,
   ].join("\n");

@@ -1,6 +1,6 @@
 // What a routine is: steps that worked once, with what is needed to find their elements again. This file makes one from
 // the records of a session; it holds no position, no script and nothing that was typed into a field for secrets.
-import { type Beside, type Description, WebhandError } from "@webhand/driver";
+import { type Beside, type Description, PureBrowserError } from "@pure-browser/driver";
 import { type ActionRecord, type How, type Verb, isSecret, secretAnswer } from "./record.js";
 import { risk } from "./risk.js";
 import { secretInAddress, secretText } from "./secrets.js";
@@ -21,7 +21,7 @@ export interface Target {
   anyName?: true;
 }
 
-/** A step that webhand does. */
+/** A step that pure-browser does. */
 export interface ActStep {
   kind: "act";
   do: Verb;
@@ -105,7 +105,7 @@ export interface Routine {
 }
 
 /** An error of a caller who asked for a routine that cannot be. */
-export const notRoutine = (message: string): WebhandError => new WebhandError("INVALID_INPUT", message);
+export const notRoutine = (message: string): PureBrowserError => new PureBrowserError("INVALID_INPUT", message);
 
 /** How an element is found again, with parameters in the place of their texts. */
 export function toTarget(element: Description, values: Values): Target {
@@ -126,7 +126,7 @@ export function toTarget(element: Description, values: Values): Target {
 
 const userStep = (element: Description | undefined): RoutineStep => ({
   kind: "user",
-  why: `fill in ${JSON.stringify(element?.name ?? "")}, which webhand does not keep`,
+  why: `fill in ${JSON.stringify(element?.name ?? "")}, which pure-browser does not keep`,
 });
 
 /** The step for one record. Throws INVALID_INPUT when it cannot be repeated or holds a secret. */
@@ -146,7 +146,7 @@ function plainStep(record: ActionRecord, page: number, values: Values, marked: b
   if (user !== undefined) return { kind: "user", why: user };
   if (isSecret(element) && value === undefined && ["fill", "type", "press"].includes(verb)) return userStep(element);
   if (value === "accept" && secretAnswer(dialog))
-    return { kind: "user", why: `answer the prompt ${JSON.stringify(dialog?.message)}, which webhand does not keep` };
+    return { kind: "user", why: `answer the prompt ${JSON.stringify(dialog?.message)}, which pure-browser does not keep` };
   if (record.result !== "ok") throw notRoutine(`Action ${number} did not work. A routine can only hold what worked.`);
   const needsElement = !["open", "back", "forward", "reload", "scroll", "press", "dialog"].includes(verb);
   if (!element && needsElement) throw notRoutine(`Action ${number} was aimed at something that has no role and name. Use a ref from a snapshot.`);

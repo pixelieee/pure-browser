@@ -7,7 +7,7 @@ import { actions, connect, elements, findChrome, observe } from "../dist/index.j
 const chrome = findChrome();
 const shop = (...items) => `<ul>${items.map((item) => `<li><b>${item}</b> 2.50 <button>Add</button></li>`).join("")}</ul>`;
 
-describe("elements", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHROME)" }, () => {
+describe("elements", { skip: chrome ? false : "no Chrome found (set PURE_BROWSER_CHROME)" }, () => {
   let connection;
   let page;
   let server;

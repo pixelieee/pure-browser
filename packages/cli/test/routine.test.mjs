@@ -3,12 +3,12 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, beforeEach, describe, test } from "node:test";
-import { findChrome } from "@webhand/driver";
+import { findChrome } from "@pure-browser/driver";
 import { startHarness } from "./routine-harness.mjs";
 
 const chrome = findChrome();
 
-describe("saving a routine", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHROME)" }, () => {
+describe("saving a routine", { skip: chrome ? false : "no Chrome found (set PURE_BROWSER_CHROME)" }, () => {
   let close;
   let site;
   let call;
@@ -32,7 +32,7 @@ describe("saving a routine", { skip: chrome ? false : "no Chrome found (set WEBH
     const history = await ok("routine", { do: "history" });
     assert.doesNotMatch(JSON.stringify(history), /hunter2/);
     const saved = await ok("routine", { do: "save", name: "sign-in", steps, parameters: { user: "ada" } });
-    assert.match(saved.text, /3\. the user: fill in "Password", which webhand does not keep/);
+    assert.match(saved.text, /3\. the user: fill in "Password", which pure-browser does not keep/);
     assert.doesNotMatch(await readFile(file("sign-in"), "utf8"), /hunter2/);
   });
 

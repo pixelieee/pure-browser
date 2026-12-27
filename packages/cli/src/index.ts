@@ -1,4 +1,4 @@
-// @webhand/cli as a library: the command registry and the daemon, for embedding and for tests.
+// @pure-browser/cli as a library: the command registry and the daemon, for embedding and for tests.
 export { type Args, type Param, jsonSchema, parseArgv, usage, validate } from "./args.js";
 export {
   type ClientOptions,
@@ -15,7 +15,7 @@ export { COMMANDS, type Command, type Output, ablated, errorText, findCommand } 
 export { type DaemonHandle, type DaemonOptions, runDaemon } from "./daemon.js";
 export { formatEffects, formatError, formatPage, formatReport, pageContent } from "./format.js";
 export { serveMcp } from "./mcp.js";
-export { type DaemonState, checkSessionName, sessionFiles, webhandHome } from "./paths.js";
+export { type DaemonState, checkSessionName, sessionFiles, pureBrowserHome } from "./paths.js";
 export { Session, type Waits } from "./session.js";
 export { extensionFolder, installExtension, pairingToken } from "./pairing.js";
 export { type Limits, limitsFrom } from "./limits.js";

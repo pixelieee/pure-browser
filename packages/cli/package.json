@@ -1,7 +1,7 @@
 {
-  "name": "@webhand/cli",
+  "name": "@pure-browser/cli",
   "version": "0.1.0",
-  "description": "The webhand command: CLI, background daemon and MCP server over one command registry.",
+  "description": "The pure-browser command: CLI, background daemon and MCP server over one command registry.",
   "private": true,
   "type": "module",
   "main": "dist/index.js",
@@ -19,13 +19,13 @@
     "test": "node --test --test-timeout=60000 test/*.test.mjs"
   },
   "dependencies": {
-    "@webhand/protocol": "0.1.0",
-    "@webhand/driver": "0.1.0"
+    "@pure-browser/protocol": "0.1.0",
+    "@pure-browser/driver": "0.1.0"
   },
   "engines": {
     "node": ">=22.13"
   },
   "bin": {
-    "webhand": "dist/main.js"
+    "pure-browser": "dist/main.js"
   }
 }

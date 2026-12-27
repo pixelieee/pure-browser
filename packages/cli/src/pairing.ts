@@ -1,5 +1,5 @@
-// Pairing the extension with this user's webhand: a copy of the extension in the state directory, with a random token
-// that the daemon reads too. Chrome loads the copy, so nobody has to type or paste the token.
+// Pairing the extension with this user's pure-browser: a copy of the extension in the state directory, with a random
+// token that the daemon reads too. Chrome loads the copy, so nobody has to type or paste the token.
 import { randomBytes } from "node:crypto";
 import { chmod, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";

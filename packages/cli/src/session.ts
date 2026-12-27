@@ -5,7 +5,7 @@
 import { RoutineFiles } from "./routine/file.js";
 import { Records } from "./routine/record.js";
 import { Routines } from "./routine/store.js";
-import { type Browser, type BrowserTarget, type Connection, type Page, RefCounter, cancelled, connect } from "@webhand/driver";
+import { type Browser, type BrowserTarget, type Connection, type Page, RefCounter, cancelled, connect } from "@pure-browser/driver";
 
 /**
  * What a command waits for.
@@ -55,7 +55,7 @@ export class Session {
       this.connecting = undefined;
     }
     if (this.connection) return this.connection.browser;
-    this.connecting ??= connect(this.target, `webhand ${this.name}`, this.refs).then(
+    this.connecting ??= connect(this.target, `pure-browser ${this.name}`, this.refs).then(
       (connection) => {
         this.connection = connection;
         return connection;

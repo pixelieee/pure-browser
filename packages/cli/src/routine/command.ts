@@ -104,7 +104,7 @@ const PARAMS: Param[] = [
     name: "irreversible",
     type: "numbers",
     description:
-      "run: steps that may not be possible to undo and that the user wants done in this run. save: actions to ask about at every run, besides those that webhand finds itself.",
+      "run: steps that may not be possible to undo and that the user wants done in this run. save: actions to ask about at every run, besides those that pure-browser finds itself.",
   },
   { name: "step", type: "number", description: "mend: the step of the routine." },
   { name: "action", type: "number", description: "mend: the number of the action in this session." },

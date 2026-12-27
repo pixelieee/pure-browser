@@ -1,7 +1,7 @@
 // A Model Context Protocol server on stdio (newline-delimited JSON-RPC). Every registry command is a tool. Tools run
 // on the session daemon, so an agent using MCP and a person using the CLI see the same pages.
 import { createInterface } from "node:readline";
-import { toErrorInfo } from "@webhand/driver";
+import { toErrorInfo } from "@pure-browser/driver";
 import { jsonSchema } from "./args.js";
 import { type ClientOptions, ensureDaemon, runRemote } from "./client.js";
 import { COMMANDS, errorText } from "./commands.js";
@@ -17,7 +17,7 @@ interface JsonRpcRequest {
 const SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const INSTRUCTIONS = [
-  "webhand drives a Chrome browser. Start with `open`, then `snapshot` to see the page; act on refs like e12 from the snapshot.",
+  "pure-browser drives a Chrome browser. Start with `open`, then `snapshot` to see the page; act on refs like e12 from the snapshot.",
   "Every action reports its outcome: ok with effects (navigation, write requests with status, opened pages, dialogs) and the visible page changes,",
   "check with a warning (the input went in, but the page does not hold what you asked for),",
   "or an error with outcome not_applied (nothing happened, safe to retry), or unknown (check the page before retrying).",
@@ -50,7 +50,7 @@ export async function serveMcp(options: ClientOptions, limits: Limits, version: 
         return reply(id, {
           protocolVersion: SUPPORTED.includes(asked) ? asked : SUPPORTED[0],
           capabilities: { tools: {} },
-          serverInfo: { name: "webhand", version },
+          serverInfo: { name: "pure-browser", version },
           instructions: INSTRUCTIONS,
         });
       }

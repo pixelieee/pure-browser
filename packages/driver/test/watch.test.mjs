@@ -8,7 +8,7 @@ import { actions, connect, elements, findChrome, observe, outline, watch } from 
 
 const chrome = findChrome();
 
-describe("watch", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHROME)" }, () => {
+describe("watch", { skip: chrome ? false : "no Chrome found (set PURE_BROWSER_CHROME)" }, () => {
   let connection;
   let server;
   let port;
@@ -189,7 +189,9 @@ describe("watch", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHROME)
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal(heard.length, 1);
     assert.equal(
-      await page.evaluate("Object.keys(window).filter((key) => /webhand/i.test(key)).length + document.querySelectorAll('[class*=webhand]').length"),
+      await page.evaluate(
+        "Object.keys(window).filter((key) => /pure-browser/i.test(key)).length + document.querySelectorAll('[class*=pure-browser]').length",
+      ),
       0,
     );
   });

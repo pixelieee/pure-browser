@@ -1,16 +1,16 @@
 # Routines
 
-Design. A routine is a task on a website that worked once and is repeated with one call. It is saved from what an agent
-did, or shown by the user. deskhand, the same kind of tool for desktop programs, has routines already; an agent that
-knows one of the two should know the other. This page says what is the same, what the web makes different, and which
-rules hold.
+Design. A routine is a task on a website that worked once and is repeated with one call. It is saved from what an
+agent did, or shown by the user. pure-computer, the same kind of tool for desktop programs, has routines already; an
+agent that knows one of the two should know the other. This page says what is the same, what the web makes different,
+and which rules hold.
 
-## The same as in deskhand
+## The same as in pure-computer
 
 - **One tool** with these verbs: `history`, `save`, `list`, `show`, `run`, `mend`, `restore`. It is called `routine` here
   and `computer_routine` there, each like the other tools beside it.
-- **Arguments**: `name`, `steps`, `parameters`, `from`, `irreversible`, `step`, `action`. Where deskhand says `window`,
-  webhand says `page`.
+- **Arguments**: `name`, `steps`, `parameters`, `from`, `irreversible`, `step`, `action`. Where pure-computer says
+  `window`, pure-browser says `page`.
 - **Two sources, one record.** An agent's actions and a lesson by the user end in the same records, and those become a
   routine the same way. Nothing after that knows which it was.
 - **Parameters.** A text that differs from run to run gets a name. The file holds the name, never the text. Every text
@@ -24,13 +24,14 @@ rules hold.
 - **`teach <name> <where>`** is typed by the user in a terminal. It says that it records, shows every step, and ends with
   Enter (keep) or Esc (throw away).
 
-One word changes in both. deskhand wrote `confirmed` after each step of a run. In webhand an action is `applied`,
-`not_applied` or `unknown`, and `confirmed` would be a fourth word for something that these three do not say. So a step of
-a routine is **done**, **not needed**, or the one where the run **stopped**. Single actions keep the words of each tool.
+One word changes in both. pure-computer wrote `confirmed` after each step of a run. In pure-browser an action is
+`applied`, `not_applied` or `unknown`, and `confirmed` would be a fourth word for something that these three do not
+say. So a step of a routine is **done**, **not needed**, or the one where the run **stopped**. Single actions keep the
+words of each tool.
 
 ## What the web makes different
 
-| | deskhand | webhand |
+| | pure-computer | pure-browser |
 |---|---|---|
 | Bound to | one program | the origin of each step's page, and of its frame |
 | An element is found by | role, name, id, the names around it, its place | role and name; test id or id; the named parts of the page that it is in; a text beside it. Never its place |
@@ -61,9 +62,10 @@ only frames of that origin are searched.
 
 ## Rules
 
-1. **A routine is no permission.** Every step goes through the same checks as a command that is typed: `WEBHAND_ALLOW`,
-   `WEBHAND_DIR` and the rest of `limits.ts` are read again at each run, for the caller of that run. `eval` cannot be
-   saved. webhand has no list of allowed sites; if it gets one, it belongs in `limits.ts` and binds routines with that.
+1. **A routine is no permission.** Every step goes through the same checks as a command that is typed:
+   `PURE_BROWSER_ALLOW`, `PURE_BROWSER_DIR` and the rest of `limits.ts` are read again at each run, for the caller of
+   that run. `eval` cannot be saved. pure-browser has no list of allowed sites; if it gets one, it belongs in
+   `limits.ts` and binds routines with that.
 2. **What cannot be undone is asked before the first step**, in every run, all of it at once: `irreversible` names the
    steps. Counted are words such as delete, send, pay or submit on the element, the "Yes" to a question with such a word,
    accepting a `confirm`, a `DELETE` request, and Enter when it sent something. The file can only add to this: names are
@@ -77,7 +79,7 @@ only frames of that origin are searched.
    is for one origin. Elsewhere nothing is recorded, and that part becomes a step for the user. A frame on the page and the
    lines in the terminal show that it records. It has its own connection to the browser, so when it ends, or is killed,
    nothing is left that could listen.
-6. **No third-party tools.** The page side is a script of webhand's own.
+6. **No third-party tools.** The page side is a script of pure-browser's own.
 
 ## How teaching works
 
@@ -97,11 +99,11 @@ The page tells where the user did something; Chrome's accessibility tree tells w
 - Double clicks, right clicks, dragging, and choosing with the arrow keys cannot be repeated by what they are; the lesson
   says so at once.
 
-**The user's own browser.** With `--browser extension` teaching uses a tab that webhand opens through the extension, in
-front, with the user's logins. This needs **no new permission in the manifest**: `debugger` covers it, and the extension
-itself does not change.
-What it cannot do is watch a tab that the user had open before. That would also need no new permission, but it would break
-the rule that the extension attaches only to tabs it opened. So it is left out.
+**The user's own browser.** With `--browser extension` teaching uses a tab that pure-browser opens through the
+extension, in front, with the user's logins. This needs **no new permission in the manifest**: `debugger` covers it,
+and the extension itself does not change. What it cannot do is watch a tab that the user had open before. That would
+also need no new permission, but it would break the rule that the extension attaches only to tabs it opened. So it is
+left out.
 
 ## Pieces
 

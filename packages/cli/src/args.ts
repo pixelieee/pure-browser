@@ -1,6 +1,6 @@
 // Command parameters, declared once and used three ways: to parse a command line, to validate a JSON call (daemon,
 // MCP), and to describe the command (help text, MCP input schema).
-import { WebhandError } from "@webhand/driver";
+import { PureBrowserError } from "@pure-browser/driver";
 
 /** One parameter of a command. */
 export interface Param {
@@ -45,13 +45,13 @@ export function parseArgv(words: string[], params: Param[]): Args {
     const negated = rawName.startsWith("no-");
     const name = camel(negated ? rawName.slice(3) : rawName);
     const param = params.find((candidate) => candidate.name === name && !candidate.positional);
-    if (!param) throw new WebhandError("INVALID_INPUT", `Unknown option --${rawName}. Put text that starts with -- after a bare --.`);
+    if (!param) throw new PureBrowserError("INVALID_INPUT", `Unknown option --${rawName}. Put text that starts with -- after a bare --.`);
     if (param.type === "boolean") {
       args[name] = negated ? false : inline === undefined ? true : inline !== "false";
       continue;
     }
     const value = inline ?? words[++index];
-    if (value === undefined) throw new WebhandError("INVALID_INPUT", `--${rawName} needs a value.`);
+    if (value === undefined) throw new PureBrowserError("INVALID_INPUT", `--${rawName} needs a value.`);
     if (param.type === "strings") args[name] = [...((args[name] as string[] | undefined) ?? []), value];
     else if (param.type === "numbers") args[name] = [...((args[name] as string[] | undefined) ?? []), ...value.split(",")];
     else if (param.type === "texts") args[name] = { ...(args[name] as Args | undefined), ...nameAndText(value, rawName) };
@@ -60,7 +60,7 @@ export function parseArgv(words: string[], params: Param[]): Args {
   const slots = params.filter((param) => param.positional);
   for (let index = 0; index < positional.length; index++) {
     const param = slots[index];
-    if (!param) throw new WebhandError("INVALID_INPUT", `Unexpected argument "${positional[index]}".`);
+    if (!param) throw new PureBrowserError("INVALID_INPUT", `Unexpected argument "${positional[index]}".`);
     if (param.rest || param.type === "strings") {
       const remaining = positional.slice(index);
       args[param.name] = param.type === "strings" ? remaining : remaining.join(" ");
@@ -73,7 +73,7 @@ export function parseArgv(words: string[], params: Param[]): Args {
 
 function nameAndText(word: string, option: string): Args {
   const end = word.indexOf("=");
-  if (end < 1) throw new WebhandError("INVALID_INPUT", `--${option} needs a name and a text, such as who=Ada.`);
+  if (end < 1) throw new PureBrowserError("INVALID_INPUT", `--${option} needs a name and a text, such as who=Ada.`);
   return { [word.slice(0, end)]: word.slice(end + 1) };
 }
 
@@ -81,13 +81,13 @@ function nameAndText(word: string, option: string): Args {
 export function validate(input: Args, params: Param[]): Args {
   const out: Args = {};
   for (const key of Object.keys(input)) {
-    if (!params.some((param) => param.name === key)) throw new WebhandError("INVALID_INPUT", `Unknown argument "${key}".`);
+    if (!params.some((param) => param.name === key)) throw new PureBrowserError("INVALID_INPUT", `Unknown argument "${key}".`);
   }
   for (const param of params) {
     const value = input[param.name];
     if (value === undefined || value === null) {
       if (param.required)
-        throw new WebhandError(
+        throw new PureBrowserError(
           "INVALID_INPUT",
           `Missing ${param.positional ? `<${kebab(param.name)}>` : `--${kebab(param.name)}`}: ${param.description}`,
         );
@@ -96,7 +96,7 @@ export function validate(input: Args, params: Param[]): Args {
     switch (param.type) {
       case "number": {
         const number = typeof value === "number" ? value : Number(value);
-        if (!Number.isFinite(number)) throw new WebhandError("INVALID_INPUT", `${param.name} must be a number.`);
+        if (!Number.isFinite(number)) throw new PureBrowserError("INVALID_INPUT", `${param.name} must be a number.`);
         out[param.name] = number;
         break;
       }
@@ -108,19 +108,20 @@ export function validate(input: Args, params: Param[]): Args {
         break;
       case "numbers": {
         const numbers = (Array.isArray(value) ? value : [value]).map(Number);
-        if (!numbers.every(Number.isInteger)) throw new WebhandError("INVALID_INPUT", `${param.name} must be whole numbers.`);
+        if (!numbers.every(Number.isInteger)) throw new PureBrowserError("INVALID_INPUT", `${param.name} must be whole numbers.`);
         out[param.name] = numbers;
         break;
       }
       case "texts":
-        if (typeof value !== "object" || Array.isArray(value)) throw new WebhandError("INVALID_INPUT", `${param.name} must be an object of texts.`);
+        if (typeof value !== "object" || Array.isArray(value))
+          throw new PureBrowserError("INVALID_INPUT", `${param.name} must be an object of texts.`);
         out[param.name] = Object.fromEntries(Object.entries(value).map(([name, text]) => [name, String(text)]));
         break;
       default:
         out[param.name] = String(value);
     }
     if (param.enum && !param.enum.includes(String(out[param.name]))) {
-      throw new WebhandError("INVALID_INPUT", `${param.name} must be one of: ${param.enum.join(", ")}.`);
+      throw new PureBrowserError("INVALID_INPUT", `${param.name} must be one of: ${param.enum.join(", ")}.`);
     }
   }
   return out;

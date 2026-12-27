@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// webhand-bench: `serve` runs the fixture site; `run` runs the tasks with an agent and prints a summary;
+// pure-browser-bench: `serve` runs the fixture site; `run` runs the tasks with an agent and prints a summary;
 // `report` rescores finished runs with the current checks and compares their conditions.
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -10,13 +10,13 @@ import { runEpisodes, summarize } from "./runner.js";
 import { TASKS } from "./tasks.js";
 
 const USAGE = `usage:
-  webhand-bench serve
-  webhand-bench run --agent pi|pure [--model <id>] [--task <id>]... [--repeat <n>] [--ablate effects|writes|advice] [--instructions shared|matched] [--variant <label>]
+  pure-browser-bench serve
+  pure-browser-bench run --agent pi|pure [--model <id>] [--task <id>]... [--repeat <n>] [--ablate effects|writes|advice] [--instructions shared|matched] [--variant <label>]
                     [--browser launch|headed|extension] [--timeout <seconds>] [--out <dir> [--resume]] [--no-fence]
-  webhand-bench report <run dir>...
+  pure-browser-bench report <run dir>...
 
 Tasks: ${TASKS.map((task) => task.id).join(", ")}
-Agents run models on Volcengine Ark (ARK_API_KEY). WEBHAND_BENCH_PI / WEBHAND_BENCH_PURE point at the agent
+Agents run models on Volcengine Ark (ARK_API_KEY). PURE_BROWSER_BENCH_PI / PURE_BROWSER_BENCH_PURE point at the agent
 executables (a .js entry is run with this Node).`;
 
 function option(words: string[], name: string): string[] {

@@ -1,17 +1,17 @@
 // End to end in a real headless Chrome against the fixture site: the hazards the fixture exists for, checked
-// against the server's own record of writes. Skips when no Chrome is installed (set WEBHAND_CHROME to one).
+// against the server's own record of writes. Skips when no Chrome is installed (set PURE_BROWSER_CHROME to one).
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { actions, connect, findChrome, observe } from "@webhand/driver";
+import { actions, connect, findChrome, observe } from "@pure-browser/driver";
 import { startFixture } from "../dist/index.js";
 
 const chrome = findChrome();
 
-describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHROME)" }, () => {
+describe("in Chrome", { skip: chrome ? false : "no Chrome found (set PURE_BROWSER_CHROME)" }, () => {
   let fixture;
   let connection;
   let page;
@@ -205,7 +205,7 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
 
   test("an upload reads back the file the input holds, and the snapshot shows it", async () => {
     fixture.reset();
-    const dir = await mkdtemp(join(tmpdir(), "wh-upload-"));
+    const dir = await mkdtemp(join(tmpdir(), "pb-upload-"));
     try {
       const file = join(dir, "avatar.png");
       await writeFile(file, "png!");

@@ -1,7 +1,8 @@
-// The command registry: every webhand command, declared once. The CLI, the daemon and the MCP server all run these.
+// The command registry: every pure-browser command, declared once. The CLI, the daemon and the MCP server all run
+// these.
 import { writeFile } from "node:fs/promises";
-import type { ActionReport, ErrorInfo } from "@webhand/protocol";
-import { type Page, WebhandError, actions, cancelled, observe } from "@webhand/driver";
+import type { ActionReport, ErrorInfo } from "@pure-browser/protocol";
+import { type Page, PureBrowserError, actions, cancelled, observe } from "@pure-browser/driver";
 import type { Args, Param } from "./args.js";
 import { formatError, formatPage, formatReport, pageContent } from "./format.js";
 import { type Limits, admitFile, admitScript, admitUrl } from "./limits.js";
@@ -57,7 +58,7 @@ const str = (args: Args, name: string) => args[name] as string | undefined;
 const num = (args: Args, name: string) => args[name] as number | undefined;
 
 /**
- * Parts of the reports turned off through WEBHAND_ABLATE, only for evaluation (packages/bench):
+ * Parts of the reports turned off through PURE_BROWSER_ABLATE, only for evaluation (packages/bench):
  * - "effects": actions answer a bare "ok", like a tool without outcome reports;
  * - "writes": reports keep everything but the state-changing requests, like a tool that shows the page after each
  *   action but not what was sent;
@@ -67,7 +68,7 @@ const num = (args: Args, name: string) => args[name] as number | undefined;
  * The `network` command stays available either way.
  */
 export function ablated(part: "effects" | "writes" | "advice", env: NodeJS.ProcessEnv = process.env): boolean {
-  return (env.WEBHAND_ABLATE ?? "").split(",").includes(part);
+  return (env.PURE_BROWSER_ABLATE ?? "").split(",").includes(part);
 }
 
 /** True when actions answer a bare "ok" (see ablated). */
@@ -326,7 +327,7 @@ export const COMMANDS: Command[] = [
   {
     ...action(
       "eval",
-      "Run JavaScript in the page; the value of the last expression is returned. Off unless WEBHAND_ALLOW has eval.",
+      "Run JavaScript in the page; the value of the last expression is returned. Off unless PURE_BROWSER_ALLOW has eval.",
       [{ name: "script", type: "string", positional: true, required: true, rest: true, description: "JavaScript." }],
       (page, args) => actions.evaluate(page, { script: str(args, "script") as string }, actOptions(args)),
     ),
@@ -364,7 +365,7 @@ export const COMMANDS: Command[] = [
     admit: async (args, limits) => {
       const out = str(args, "out");
       if (out === undefined) return args;
-      if (!/\.(png|jpe?g)$/i.test(out)) throw new WebhandError("INVALID_INPUT", "--out must end in .png or .jpg.");
+      if (!/\.(png|jpe?g)$/i.test(out)) throw new PureBrowserError("INVALID_INPUT", "--out must end in .png or .jpg.");
       return { ...args, out: await admitFile(out, limits, true) };
     },
     run: async (session, args) => {
@@ -519,6 +520,6 @@ function targetOf(args: Args): { target?: string; epoch?: string } {
 /** A command by name. Throws INVALID_INPUT for an unknown one. */
 export function findCommand(name: string): Command {
   const command = COMMANDS.find((candidate) => candidate.name === name);
-  if (!command) throw new WebhandError("INVALID_INPUT", `Unknown command "${name}". Run \`webhand help\`.`);
+  if (!command) throw new PureBrowserError("INVALID_INPUT", `Unknown command "${name}". Run \`pure-browser help\`.`);
   return command;
 }

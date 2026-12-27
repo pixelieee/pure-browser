@@ -5,7 +5,7 @@ import {
   MODIFIERS,
   NetworkLog,
   RefTable,
-  WebhandError,
+  PureBrowserError,
   clickEvents,
   diffLines,
   keyEvents,
@@ -26,7 +26,7 @@ describe("input", () => {
   test("rejects unknown keys and modifiers with guidance", () => {
     assert.throws(
       () => parseChord("Hyper+a"),
-      (error) => error instanceof WebhandError && error.code === "INVALID_INPUT" && /modifier/.test(error.message),
+      (error) => error instanceof PureBrowserError && error.code === "INVALID_INPUT" && /modifier/.test(error.message),
     );
     assert.throws(() => parseChord("Entr"), /Unknown key "Entr"/);
   });

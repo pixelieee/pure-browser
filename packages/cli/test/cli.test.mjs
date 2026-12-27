@@ -181,7 +181,7 @@ describe("daemon", () => {
   let daemon;
   let base;
   before(async () => {
-    home = await mkdtemp(join(tmpdir(), "webhand-test-"));
+    home = await mkdtemp(join(tmpdir(), "pure-browser-test-"));
     // A target that is never reached: these tests use only commands that need no browser.
     daemon = await runDaemon({
       home,
@@ -231,9 +231,9 @@ describe("daemon", () => {
 
 describe("mcp", () => {
   test("answers initialize and lists every command as a tool", async () => {
-    const home = await mkdtemp(join(tmpdir(), "webhand-mcp-"));
+    const home = await mkdtemp(join(tmpdir(), "pure-browser-mcp-"));
     const child = spawn(process.execPath, [fileURLToPath(new URL("../dist/main.js", import.meta.url)), "mcp"], {
-      env: { ...process.env, WEBHAND_HOME: home },
+      env: { ...process.env, PURE_BROWSER_HOME: home },
       stdio: ["pipe", "pipe", "inherit"],
     });
     const replies = [];
@@ -256,7 +256,7 @@ describe("mcp", () => {
     await new Promise((resolve) => child.on("close", resolve));
     await rm(home, { recursive: true, force: true });
     assert.equal(replies[0].result.protocolVersion, "2025-06-18");
-    assert.equal(replies[0].result.serverInfo.name, "webhand");
+    assert.equal(replies[0].result.serverInfo.name, "pure-browser");
     // eval is offered only when the user allows it.
     assert.deepEqual(
       replies[1].result.tools.map((tool) => tool.name),
@@ -269,9 +269,9 @@ describe("daemon start", () => {
   test("a caller that waits for the CLI's output pipe to close is not held by the daemon it started", async () => {
     // Agents' shell tools wait for stdout to close. Through PowerShell the pipe handles are inheritable, and a daemon
     // started with child_process inherited them and kept the caller waiting for the daemon's whole life.
-    const home = await mkdtemp(join(tmpdir(), "webhand-start-"));
+    const home = await mkdtemp(join(tmpdir(), "pure-browser-start-"));
     const main = fileURLToPath(new URL("../dist/main.js", import.meta.url));
-    const env = { ...process.env, WEBHAND_HOME: home, WEBHAND_SESSION: "pipe" };
+    const env = { ...process.env, PURE_BROWSER_HOME: home, PURE_BROWSER_SESSION: "pipe" };
     try {
       const output = await new Promise((resolve, reject) => {
         const [shell, args] =
@@ -300,7 +300,7 @@ describe("daemon start", () => {
 
 describe("daemon start failures", () => {
   test("the error carries the end of the daemon's log, or says there is none", async () => {
-    const home = await mkdtemp(join(tmpdir(), "webhand-start-"));
+    const home = await mkdtemp(join(tmpdir(), "pure-browser-start-"));
     try {
       const log = join(home, "daemon-x.log");
       assert.match(await notStarted(log), /wrote no log .*daemon-x\.log.*Retry/);
@@ -352,7 +352,7 @@ describe("daemon stop", () => {
   });
 
   test("a daemon that does not answer is killed, and its state file removed", async () => {
-    const home = await mkdtemp(join(tmpdir(), "webhand-stop-"));
+    const home = await mkdtemp(join(tmpdir(), "pure-browser-stop-"));
     const child = await hung(home, "hung", [main, "daemon", "--session", "hung"]);
     try {
       const result = await stopDaemon({ home, session: "hung" }, 500);
@@ -366,7 +366,7 @@ describe("daemon stop", () => {
   });
 
   test("a process that is not recognisably the daemon is left alone", async () => {
-    const home = await mkdtemp(join(tmpdir(), "webhand-stop-"));
+    const home = await mkdtemp(join(tmpdir(), "pure-browser-stop-"));
     const child = await hung(home, "other", ["something-else"]);
     try {
       assert.deepEqual(await stopDaemon({ home, session: "other" }, 500), { status: "unresponsive", pid: child.pid });
@@ -378,7 +378,7 @@ describe("daemon stop", () => {
   });
 
   test("a state file whose process is gone counts as not running and is removed", async () => {
-    const home = await mkdtemp(join(tmpdir(), "webhand-stop-"));
+    const home = await mkdtemp(join(tmpdir(), "pure-browser-stop-"));
     const child = await hung(home, "gone", []);
     child.kill();
     await new Promise((resolve) => (child.exitCode !== null || child.signalCode !== null ? resolve() : child.once("exit", resolve)));
@@ -401,19 +401,19 @@ describe("ablation", () => {
     effects: { opened: [], writes: [{ method: "POST", url: "https://shop.test/api/orders", state: "pending", requestId: "4" }], reads: 0 },
   };
   const withAblation = (value, run) => {
-    const before = process.env.WEBHAND_ABLATE;
-    process.env.WEBHAND_ABLATE = value;
+    const before = process.env.PURE_BROWSER_ABLATE;
+    process.env.PURE_BROWSER_ABLATE = value;
     try {
       return run();
     } finally {
-      if (before === undefined) delete process.env.WEBHAND_ABLATE;
-      else process.env.WEBHAND_ABLATE = before;
+      if (before === undefined) delete process.env.PURE_BROWSER_ABLATE;
+      else process.env.PURE_BROWSER_ABLATE = before;
     }
   };
 
   test("parts are listed by name, comma separated", () => {
-    assert.equal(ablated("writes", { WEBHAND_ABLATE: "effects,writes" }), true);
-    assert.equal(ablated("effects", { WEBHAND_ABLATE: "" }), false);
+    assert.equal(ablated("writes", { PURE_BROWSER_ABLATE: "effects,writes" }), true);
+    assert.equal(ablated("effects", { PURE_BROWSER_ABLATE: "" }), false);
   });
 
   test("writes ablation keeps the outcome and drops only the writes", () => {

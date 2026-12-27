@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, beforeEach, describe, test } from "node:test";
-import { findChrome } from "@webhand/driver";
+import { findChrome } from "@pure-browser/driver";
 import { learn, restore, versionToRun } from "../dist/routine/improve.js";
 import { startHarness } from "./routine-harness.mjs";
 
@@ -64,7 +64,7 @@ describe("learning from runs", () => {
   });
 });
 
-describe("routines that get better", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHROME)" }, () => {
+describe("routines that get better", { skip: chrome ? false : "no Chrome found (set PURE_BROWSER_CHROME)" }, () => {
   let close;
   let site;
   let ok;

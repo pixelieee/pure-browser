@@ -1,7 +1,7 @@
 // One entry point for the three ways to reach a browser: launch a dedicated Chrome, attach to a DevTools endpoint,
-// or wait for the webhand extension in the user's own Chrome.
+// or wait for the pure-browser extension in the user's own Chrome.
 import { Browser } from "./browser.js";
-import { WebhandError } from "./errors.js";
+import { PureBrowserError } from "./errors.js";
 import { type LaunchOptions, launchChrome } from "./launch.js";
 import { RefCounter } from "./refs.js";
 import { connectCdp } from "./transport/cdp.js";
@@ -26,7 +26,7 @@ export interface Connection {
 }
 
 /**
- * Parses WEBHAND_BROWSER-style text: "launch", "headed" (a launched Chrome with a window), "extension",
+ * Parses PURE_BROWSER_BROWSER-style text: "launch", "headed" (a launched Chrome with a window), "extension",
  * "cdp:ws://..." or "cdp:http://127.0.0.1:9222".
  */
 export function parseBrowserTarget(text: string | undefined): BrowserTarget {
@@ -35,22 +35,22 @@ export function parseBrowserTarget(text: string | undefined): BrowserTarget {
   if (value === "headed") return { kind: "launch", headless: false };
   if (value === "extension") return { kind: "extension" };
   if (value.startsWith("cdp:")) return { kind: "cdp", url: value.slice(4) };
-  throw new WebhandError("INVALID_INPUT", `Unknown browser "${value}". Use launch, headed, extension or cdp:<url>.`);
+  throw new PureBrowserError("INVALID_INPUT", `Unknown browser "${value}". Use launch, headed, extension or cdp:<url>.`);
 }
 
 /** Resolves an http://host:port DevTools address to its browser WebSocket URL. */
 async function browserWebSocketUrl(url: string): Promise<string> {
   if (url.startsWith("ws://") || url.startsWith("wss://")) return url;
   const response = await fetch(new URL("/json/version", url), { signal: AbortSignal.timeout(CALL_MS) }).catch((error: unknown) => {
-    throw new WebhandError("NOT_CONNECTED", `No DevTools endpoint at ${url}: ${error instanceof Error ? error.message : String(error)}.`);
+    throw new PureBrowserError("NOT_CONNECTED", `No DevTools endpoint at ${url}: ${error instanceof Error ? error.message : String(error)}.`);
   });
   const body = (await response.json()) as { webSocketDebuggerUrl?: string };
-  if (!body.webSocketDebuggerUrl) throw new WebhandError("NOT_CONNECTED", `${url} did not report a browser WebSocket URL.`);
+  if (!body.webSocketDebuggerUrl) throw new PureBrowserError("NOT_CONNECTED", `${url} did not report a browser WebSocket URL.`);
   return body.webSocketDebuggerUrl;
 }
 
 /** Connects to a browser and returns a Browser for one session. `refs` carries ref numbers over from an earlier connection. */
-export async function connect(target: BrowserTarget, group = "webhand", refs = new RefCounter()): Promise<Connection> {
+export async function connect(target: BrowserTarget, group = "pure-browser", refs = new RefCounter()): Promise<Connection> {
   if (target.kind === "launch") {
     const chrome = await launchChrome(target);
     try {
@@ -76,9 +76,9 @@ export async function connect(target: BrowserTarget, group = "webhand", refs = n
   }
   const token = await target.token?.();
   if (!token)
-    throw new WebhandError(
+    throw new PureBrowserError(
       "NOT_CONNECTED",
-      "The webhand extension is not paired. Run `webhand extension` and load the folder it prints in chrome://extensions (Developer mode, Load unpacked).",
+      "The pure-browser extension is not paired. Run `pure-browser extension` and load the folder it prints in chrome://extensions (Developer mode, Load unpacked).",
     );
   const listener = await listenForExtension({
     token,

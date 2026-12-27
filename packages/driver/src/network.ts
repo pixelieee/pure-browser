@@ -2,7 +2,7 @@
 // three questions: what did the page send while an action ran (effects), is the page quiet (settling), and what did
 // a response contain. Bodies are read from the browser on demand; the page keeps a copy of each write's response
 // (body below), because the browser drops bodies when the document goes away and a write's answer matters most.
-import type { RequestEffect } from "@webhand/protocol";
+import type { RequestEffect } from "@pure-browser/protocol";
 import type { CdpEvent } from "./transport/transport.js";
 
 /** One request as recorded. */

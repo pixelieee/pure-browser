@@ -18,7 +18,7 @@ describe("limits", () => {
   };
 
   before(async () => {
-    root = await realpath(await mkdtemp(join(tmpdir(), "webhand-limits-")));
+    root = await realpath(await mkdtemp(join(tmpdir(), "pure-browser-limits-")));
     folder = join(root, "work");
     await mkdir(join(folder, "sub"), { recursive: true });
     await mkdir(join(root, "work-secret"));
@@ -36,13 +36,13 @@ describe("limits", () => {
 
   test("come from the environment, and a folder nobody chose is none", () => {
     assert.deepEqual(limitsFrom({}, folder), { folder, allow: [] });
-    assert.deepEqual(limitsFrom({ WEBHAND_ALLOW: "eval, File:", WEBHAND_DIR: "sub" }, folder), {
+    assert.deepEqual(limitsFrom({ PURE_BROWSER_ALLOW: "eval, File:", PURE_BROWSER_DIR: "sub" }, folder), {
       folder: join(folder, "sub"),
       allow: ["eval", "file:"],
     });
     assert.deepEqual(limitsFrom({}, parse(folder).root), { allow: [] });
     assert.deepEqual(limitsFrom({}, folder, folder), { allow: [] });
-    assert.throws(() => limitsFrom({ WEBHAND_ALLOW: "evil" }, folder), /does not know "evil"/);
+    assert.throws(() => limitsFrom({ PURE_BROWSER_ALLOW: "evil" }, folder), /does not know "evil"/);
   });
 
   test("eval runs only when the user allows it", async () => {

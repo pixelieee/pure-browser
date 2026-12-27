@@ -1,7 +1,7 @@
 // Watches the user do a task once on one website, and writes each step down as a record like those of an agent's own
 // actions. What the user types is kept in memory until the lesson ends, to find it again in the names of elements; the
 // record has only the parameter, which is called like the field.
-import { type Browser, type Heard, type Page, WebhandError, actions, isWrite, outline, toRequestEffect, watch } from "@webhand/driver";
+import { type Browser, type Heard, type Page, PureBrowserError, actions, isWrite, outline, toRequestEffect, watch } from "@pure-browser/driver";
 import { type ActionRecord, Records, type Verb, caused, isSecret, originOf, secretAnswer } from "./record.js";
 import { slotText, stepText } from "./report.js";
 import { type Plan, toPlan, toStep } from "./routine.js";
@@ -180,7 +180,7 @@ export class Teacher {
     try {
       step = toStep({ ...record, number }, 0, this.parameters, false);
     } catch (error) {
-      if (!(error instanceof WebhandError)) throw error;
+      if (!(error instanceof PureBrowserError)) throw error;
       if (what.parameter !== undefined) delete this.parameters[what.parameter];
       if (this.forUser(page, mark, this.inWords(what)))
         this.note(error.message.replace(/ Use a ref from a snapshot\.| Name (that text|it) in `parameters`.*$/, ""));

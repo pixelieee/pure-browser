@@ -1,8 +1,8 @@
 // The record of one action: what was asked, on which element, and what came of it. Routines are made from these, whether
 // an agent did the action or the user showed it. They live in memory only, and hold nothing that was typed into a field
 // for secrets.
-import type { ActionReport } from "@webhand/protocol";
-import { type ElementHandle, type Page, WebhandError, elements } from "@webhand/driver";
+import type { ActionReport } from "@pure-browser/protocol";
+import { type ElementHandle, type Page, PureBrowserError, elements } from "@pure-browser/driver";
 import { secretField } from "./secrets.js";
 
 /** Everything that a routine can repeat. */
@@ -147,7 +147,7 @@ export async function recorded(
     const { effects, warning } = report;
     return { report, record: records.add({ ...before, result: warning ? "check" : "ok", ...caused(effects, asked.do === "open" ? page.url : url) }) };
   } catch (error) {
-    records.add({ ...before, result: error instanceof WebhandError && error.outcome === "not_applied" ? "not_applied" : "unknown" });
+    records.add({ ...before, result: error instanceof PureBrowserError && error.outcome === "not_applied" ? "not_applied" : "unknown" });
     throw error;
   }
 }

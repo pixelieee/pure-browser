@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { actions, connect, elements, findChrome } from "@webhand/driver";
+import { actions, connect, elements, findChrome } from "@pure-browser/driver";
 import { RoutineFiles } from "../dist/routine/file.js";
 import { lesson } from "../dist/routine/lesson.js";
 import { Records } from "../dist/routine/record.js";
@@ -45,7 +45,7 @@ test("Enter in the terminal saves; Esc, Ctrl+C and a closed terminal do not", as
   }
 });
 
-describe("teaching", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHROME)" }, () => {
+describe("teaching", { skip: chrome ? false : "no Chrome found (set PURE_BROWSER_CHROME)" }, () => {
   let close;
   let home;
   let site;
@@ -295,7 +295,7 @@ describe("teaching", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHRO
     });
     assert.match(
       secret.text,
-      /3\. the user: fill in "Password", which webhand does not keep\n4\. press "Enter" on textbox "Password"\n5\. the user: do what is needed at http:\/\/localhost/,
+      /3\. the user: fill in "Password", which pure-browser does not keep\n4\. press "Enter" on textbox "Password"\n5\. the user: do what is needed at http:\/\/localhost/,
     );
     assert.doesNotMatch(secret.text + (await readFile(file("secret"), "utf8")), /hunter2/);
   });
@@ -312,7 +312,7 @@ describe("teaching", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHRO
       await user.said(/6\. /);
     });
     assert.match(text, /3\. the user: click on button "Greet \{who\}"\n {3}! .*nothing tells them apart\./);
-    assert.match(text, /5\. accept the prompt "How many\?".*\n6\. the user: answer the prompt "Your PIN code\?", which webhand does not keep/);
+    assert.match(text, /5\. accept the prompt "How many\?".*\n6\. the user: answer the prompt "Your PIN code\?", which pure-browser does not keep/);
     const saved = JSON.parse(await readFile(file("twins"), "utf8")).current.plan;
     assert.deepEqual(saved.parameters, ["who", "answer"]);
     assert.doesNotMatch(JSON.stringify(saved), /Ada|seven|4711/);
@@ -321,7 +321,7 @@ describe("teaching", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHRO
   test("the command, from the first line to the end of its browser", async () => {
     const terminal = "data:text/javascript,process.stdin.isTTY = true; process.stdin.setRawMode = () => undefined;";
     const args = ["--import", terminal, MAIN, "teach", "typed", `${site.origin}/form`, "--browser", "launch"];
-    const child = spawn(process.execPath, args, { env: { ...process.env, WEBHAND_HOME: home } });
+    const child = spawn(process.execPath, args, { env: { ...process.env, PURE_BROWSER_HOME: home } });
     const ending = once(child, "exit");
     let stdout = "";
     for await (const chunk of child.stdout) {

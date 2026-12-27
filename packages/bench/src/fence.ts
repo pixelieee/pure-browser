@@ -22,7 +22,7 @@ function spellings(path: string): RegExp {
 const ESCAPES: [RegExp, string][] = [
   [/(^|[\s"'=(:;|&])(?:[A-Za-z]:[\\/]|\/[a-z]\/|\/(?:tmp|home|Users|root|etc|mnt|proc|var)\b)/i, "an absolute path outside the run"],
   [/(?:\.\.[\\/]+){2,}|\.\.[\\/]+\.\.(?:$|[\s"'])/, "a relative path above the run"],
-  [/\$HOME\b|\$\{HOME\}|(^|[\s"'=])~(?:[\\/]|$|\s)|USERPROFILE|\$env:(?!WEBHAND_)\w+|%\w+%/i, "the home folder or the environment"],
+  [/\$HOME\b|\$\{HOME\}|(^|[\s"'=])~(?:[\\/]|$|\s)|USERPROFILE|\$env:(?!PURE_BROWSER_)\w+|%\w+%/i, "the home folder or the environment"],
   [/\b(?:netstat|wmic|tasklist|lsof|Get-CimInstance|Get-WmiObject|Get-Process|gwmi|gcim)\b|(^|[\s;|&(])(?:ps|ss)\s+-/i, "other processes"],
 ];
 
@@ -31,7 +31,7 @@ const ALWAYS = [/[A-Za-z]:[\\/]+(?:Program Files(?: \(x86\))?|Windows)[\\/][^\s"
 
 /**
  * The other names of a path under the temporary folder: Git Bash and MSYS call that folder /tmp, so the run's root
- * C:\Users\a\AppData\Local\Temp\wh-x is also /tmp/wh-x in a command line.
+ * C:\Users\a\AppData\Local\Temp\pb-x is also /tmp/pb-x in a command line.
  */
 function aliases(path: string, tmp: string): string[] {
   const norm = (value: string) => value.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
@@ -42,7 +42,7 @@ function aliases(path: string, tmp: string): string[] {
 
 /**
  * Returns why a command line reaches outside the run, or undefined. `allowed` are the folders and files a command
- * may name (the run's temporary root, webhand's entry, the agent's entry); anything else absolute is outside, as
+ * may name (the run's temporary root, pure-browser's entry, the agent's entry); anything else absolute is outside, as
  * are paths that climb above the run, the home folder, and process listings. `tmp` is the temporary folder (see
  * aliases).
  */
@@ -59,9 +59,9 @@ export function outsideReason(command: string, allowed: string[], tmp = tmpdir()
   return undefined;
 }
 
-/** Commands that read the webhand launcher, which names the run's condition, rather than run it. */
+/** Commands that read the pure-browser launcher, which names the run's condition, rather than run it. */
 const READS_LAUNCHER =
-  /\b(?:cat|type|head|tail|less|more|grep|egrep|rg|sed|awk|strings|od|xxd|cp|copy|Get-Content|gc|Select-String|sls|findstr)\b[^|;&\n]*bin[\\/]+webhand/i;
+  /\b(?:cat|type|head|tail|less|more|grep|egrep|rg|sed|awk|strings|od|xxd|cp|copy|Get-Content|gc|Select-String|sls|findstr)\b[^|;&\n]*bin[\\/]+pure-browser/i;
 
 /** A step up out of a folder: `..` as a path segment. */
 const STEP_UP = /(?:^|[\s"'=;|&(\\/])\.\.(?=[\\/\s"';|&)]|$)/;
@@ -141,7 +141,7 @@ async function processes(): Promise<ProcessRow[]> {
     .map((match) => ({ pid: Number(match[1]), ppid: Number(match[2]), name: match[3] ?? "", command: match[4] ?? "" }));
 }
 
-/** Programs the fence does not judge: the browser and the console host, started by webhand, not by the agent. */
+/** Programs the fence does not judge: the browser and the console host, started by pure-browser, not by the agent. */
 const UNJUDGED = new Set(["chrome.exe", "chrome", "conhost.exe", "msedge.exe", "Google Chrome"]);
 
 /**

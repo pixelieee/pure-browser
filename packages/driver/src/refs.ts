@@ -2,7 +2,7 @@
 // and is valid for one document epoch: after a navigation every old ref is stale. Within an epoch the same node keeps
 // the same ref across snapshots, so a caller can diff two snapshots by ref. A number is never given out twice in a
 // session, on any page, so an old ref is either refused or still names the element it was read on.
-import { WebhandError } from "./errors.js";
+import { PureBrowserError } from "./errors.js";
 
 /** Where a ref points. */
 export interface RefTarget {
@@ -67,17 +67,17 @@ export class RefTable {
    */
   resolve(ref: string, callerEpoch?: string): RefTarget {
     const name = ref.startsWith("@") ? ref.slice(1) : ref;
-    if (!/^e\d+$/.test(name)) throw new WebhandError("INVALID_INPUT", `"${ref}" is not a ref. Refs look like e12; take one from a snapshot.`);
+    if (!/^e\d+$/.test(name)) throw new PureBrowserError("INVALID_INPUT", `"${ref}" is not a ref. Refs look like e12; take one from a snapshot.`);
     if (callerEpoch !== undefined && callerEpoch !== this.epoch) {
-      throw new WebhandError(
+      throw new PureBrowserError(
         "STALE_REF",
         `Ref ${name} belongs to an earlier document (epoch ${callerEpoch}); the page is now at epoch ${this.epoch}.`,
       );
     }
     const target = this.byRef.get(name);
     if (!target && this.counter.issued(Number(name.slice(1))))
-      throw new WebhandError("STALE_REF", `Ref ${name} was read on an earlier document or another page, not on this one. Take a new snapshot.`);
-    if (!target) throw new WebhandError("REF_NOT_FOUND", `No element has ref ${name} on this document. Take a new snapshot.`);
+      throw new PureBrowserError("STALE_REF", `Ref ${name} was read on an earlier document or another page, not on this one. Take a new snapshot.`);
+    if (!target) throw new PureBrowserError("REF_NOT_FOUND", `No element has ref ${name} on this document. Take a new snapshot.`);
     return target;
   }
 

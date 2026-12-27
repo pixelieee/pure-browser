@@ -1,5 +1,5 @@
 {
-  "name": "@webhand/driver",
+  "name": "@pure-browser/driver",
   "version": "0.1.0",
   "description": "Drives Chrome over the DevTools protocol: pages, snapshots with refs, actions with outcomes and observed effects.",
   "private": true,
@@ -19,7 +19,7 @@
     "test": "node --test --test-timeout=60000 test/*.test.mjs"
   },
   "dependencies": {
-    "@webhand/protocol": "0.1.0",
+    "@pure-browser/protocol": "0.1.0",
     "ws": "8.20.0"
   },
   "engines": {

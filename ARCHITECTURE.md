@@ -1,9 +1,9 @@
 # Architecture
 
-webhand gives a local agent a hand in a Chrome browser. The agent runs commands (`open`, `snapshot`, `click e12`,
-`fill e5 …`); webhand runs them with real input and reports, for every action, **what it did to the page**: whether it
-was applied, what navigated, which state-changing requests the page sent and how the server answered, which pages
-and dialogs opened, and what changed on screen.
+pure-browser lets a local agent use a Chrome browser. The agent runs commands (`open`, `snapshot`, `click e12`,
+`fill e5 …`); pure-browser runs them with real input and reports, for every action, **what it did to the page**:
+whether it was applied, what navigated, which state-changing requests the page sent and how the server answered, which
+pages and dialogs opened, and what changed on screen.
 
 This file is the map. The rules for changing the code are in [AGENTS.md](AGENTS.md).
 
@@ -13,7 +13,7 @@ This file is the map. The rules for changing the code are in [AGENTS.md](AGENTS.
 |---|---|
 | `protocol` | Types and constants shared by everyone: the outcome model, error codes, action reports, the extension wire format. No code that does I/O. |
 | `driver` | Everything that talks to Chrome: transports, pages, frames, the network log, snapshots and refs, actions, observations, launching Chrome. A library with no CLI. |
-| `cli` | The `webhand` command: one command registry served three ways (command line, a per-session daemon, an MCP server on stdio). |
+| `cli` | The `pure-browser` command: one command registry served three ways (command line, a per-session daemon, an MCP server on stdio). |
 | `extension` | The Chrome extension: a thin relay from the host to `chrome.debugger`, for tabs the host opened. No browser logic. |
 | `bench` | Evaluation: fixture sites with known hazards, a fault-injecting proxy, tasks, agent adapters (pi, pure) and scoring against server-side truth. |
 
@@ -28,7 +28,7 @@ This file is the map. The rules for changing the code are in [AGENTS.md](AGENTS.
 | `bench` | `driver`, `protocol` |
 
 - `scripts/check-deps.mjs` reads this table and fails CI on any import it does not allow, on deep imports
-  (`@webhand/driver/src/...`) and on relative paths that leave a package.
+  (`@pure-browser/driver/src/...`) and on relative paths that leave a package.
 - `extension` imports `protocol` for types only: the service worker ships without a bundler, so its few run-time
   constants are copied into `extension/src/wire.ts` and a test fails when the copies drift.
 - Third-party run-time dependencies: `ws` in `driver` (the extension needs a WebSocket server; Node has only a
@@ -37,7 +37,7 @@ This file is the map. The rules for changing the code are in [AGENTS.md](AGENTS.
 ## How a command flows
 
 ```
-agent ──shell──▶ webhand click e12 ──HTTP+token──▶ daemon (one per session)
+agent ──shell──▶ pure-browser click e12 ──HTTP+token──▶ daemon (one per session)
                                                     │  Session: order, lazy connection
                                                     ▼
                                               driver: act(page, steps)
@@ -49,7 +49,7 @@ agent ──shell──▶ webhand click e12 ──HTTP+token──▶ daemon (o
 ```
 
 1. **CLI** parses the words against the command's declared parameters, finds or starts the session daemon
-   (`~/.webhand/daemon-<session>.json`), and posts the command.
+   (`~/.pure-browser/daemon-<session>.json`), and posts the command.
 2. **Daemon** validates the arguments again (the MCP path arrives as JSON), runs one command at a time per page, and
    answers with text for the model, JSON data, and an optional image. A command that names a page waits for that page
    only. Commands that name none also run in the order they came. `status`, `tabs` and `close <page>` wait for nothing,
@@ -105,10 +105,10 @@ waits for every image, which an agent does not need.
 
 - A `Page` is one tab: a root session plus a child session per out-of-process iframe (`Target.setAutoAttach` with
   `flatten`). Same-process iframes are reached from the root session.
-- Every new main-frame document increments the page's **epoch**. A ref (`e12`) names one DOM node in one session
-  for one epoch; on a new document all refs are dropped and old ones fail with `STALE_REF`. Ref numbers are shared by
-  the pages of a webhand session and never reused, so an old ref is refused even after a new snapshot. Within an epoch
-  a node keeps its ref across snapshots, so snapshots can be diffed.
+- Every new main-frame document increments the page's **epoch**. A ref (`e12`) names one DOM node in one session for
+  one epoch; on a new document all refs are dropped and old ones fail with `STALE_REF`. Ref numbers are shared by the
+  pages of a pure-browser session and never reused, so an old ref is refused even after a new snapshot. Within an
+  epoch a node keeps its ref across snapshots, so snapshots can be diffed.
 - A ref dies with its document. `elements.ts` describes the element behind it by role, name, the named parts around it, a
   text beside it and its test id or id, and finds exactly one or none by that in a later reading. It uses no position.
   Snapshots and descriptions start from the same reading of all frames (`frames.ts`).
@@ -116,7 +116,7 @@ waits for every image, which an agent does not need.
   (`debugger`), so that the element is described while it is still there. Chrome drops input that comes during a halt. So
   the tree is read ahead, whenever the page has been quiet for 100 ms, and a text is told through a binding of that world,
   without a halt; `watchscript.ts` is that script. Only trusted
-  events of one origin count. It works through both transports, and nothing uses it but `webhand teach`.
+  events of one origin count. It works through both transports, and nothing uses it but `pure-browser teach`.
 - Every page has focus emulation on, so that its tab counts as visible and focused while another one is in front. Chrome
   hardly draws a hidden tab: a mouse move then waits five seconds, and input for a cross-site frame goes to the outer page.
 - Click points come from a hit test in the page (`pagescripts.ts`): the point must reach the element itself, or a
@@ -135,8 +135,8 @@ The design is in [docs/ROUTINES.md](docs/ROUTINES.md). The code is in `packages/
 | `secrets`, `risk` | What must not be kept; what may be impossible to undo. Both by words, so both are guesses on the careful side. |
 | `replay`, `perform` | Repeats a plan step by step, each through the same actions as a command. |
 | `improve` | What the runs change in a routine, and the way back. |
-| `file`, `store` | One file for each routine in `~/.webhand/routines`; what can be done with them. |
-| `teacher`, `lesson`, `terminal` | `webhand teach`: turns what a user does into records, and talks to them. In a process and with a browser connection of its own; neither the daemon nor the MCP server can start it. |
+| `file`, `store` | One file for each routine in `~/.pure-browser/routines`; what can be done with them. |
+| `teacher`, `lesson`, `terminal` | `pure-browser teach`: turns what a user does into records, and talks to them. In a process and with a browser connection of its own; neither the daemon nor the MCP server can start it. |
 | `command`, `report` | The `routine` command, and its words. |
 
 Every action that goes through the registry is recorded, so a routine can be made after the fact. `eval` is not recorded.
@@ -146,15 +146,15 @@ A file is data from outside: it is checked when it is read, and names are judged
 
 | Mode | Transport | When |
 |---|---|---|
-| `launch` / `headed` | `CdpTransport` to a Chrome webhand starts with a temporary profile | CI, evaluation, agents kept away from the user's profile |
+| `launch` / `headed` | `CdpTransport` to a Chrome pure-browser starts with a temporary profile | CI, evaluation, agents kept away from the user's profile |
 | `cdp:<url>` | `CdpTransport` to an existing DevTools endpoint | a browser someone else started with a debugging port |
 | `extension` | `ExtensionTransport`; the extension connects out to the host on `127.0.0.1:47290-47297` | the user's own Chrome with its logins |
 
-Since Chrome 136 the default profile ignores `--remote-debugging-port`, so the extension is the way into the
-user's daily browser. It opens agent tabs in a named tab group, attaches `chrome.debugger` only to those tabs and
-the popups they open, and detaches from all of them when the host goes away. The host accepts only sockets whose
-`Origin` is the webhand extension, and both ends prove that they hold the pairing token that `webhand extension` put in
-the extension's folder (`proofText` in `protocol`; see SECURITY.md). Chrome's `openerTabId` is the tab in front, not the
+Since Chrome 136 the default profile ignores `--remote-debugging-port`, so the extension is the way into the user's
+daily browser. It opens agent tabs in a named tab group, attaches `chrome.debugger` only to those tabs and the popups
+they open, and detaches from all of them when the host goes away. The host accepts only sockets whose `Origin` is the
+pure-browser extension, and both ends prove that they hold the pairing token that `pure-browser extension` put in the
+extension's folder (`proofText` in `protocol`; see SECURITY.md). Chrome's `openerTabId` is the tab in front, not the
 tab whose page opened a popup, so the relay goes by the page's DevTools events instead.
 
 ## Future paths, kept open on purpose

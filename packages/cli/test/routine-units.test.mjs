@@ -123,7 +123,10 @@ describe("a plan", () => {
       result: "ok",
     };
     const open = { do: "open", value: "https://a.test/", number: 1, page: "p1", origin: "https://a.test", result: "ok" };
-    assert.deepEqual(toPlan([open, prompt], {}).steps[1], { kind: "user", why: 'answer the prompt "Your password?", which webhand does not keep' });
+    assert.deepEqual(toPlan([open, prompt], {}).steps[1], {
+      kind: "user",
+      why: 'answer the prompt "Your password?", which pure-browser does not keep',
+    });
     assert.equal(toPlan([open, { ...prompt, value: "dismiss" }], {}).steps[1].kind, "act");
   });
 

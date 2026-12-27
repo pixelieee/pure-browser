@@ -5,7 +5,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { type BrowserTarget, WebhandError, toErrorInfo } from "@webhand/driver";
+import { type BrowserTarget, PureBrowserError, toErrorInfo } from "@pure-browser/driver";
 import { validate } from "./args.js";
 import type { RunResult } from "./client.js";
 import { errorText, findCommand } from "./commands.js";
@@ -41,7 +41,7 @@ async function readBody(request: IncomingMessage): Promise<string> {
   let size = 0;
   for await (const chunk of request) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY) throw new WebhandError("INVALID_INPUT", "Request body too large.");
+    if (size > MAX_BODY) throw new PureBrowserError("INVALID_INPUT", "Request body too large.");
     chunks.push(chunk as Buffer);
   }
   return Buffer.concat(chunks).toString("utf8");

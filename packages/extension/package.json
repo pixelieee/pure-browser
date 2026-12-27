@@ -1,7 +1,7 @@
 {
-  "name": "@webhand/extension",
+  "name": "@pure-browser/extension",
   "version": "0.1.0",
-  "description": "The webhand Chrome extension: a thin relay from the host to chrome.debugger for tabs the host opens.",
+  "description": "The pure-browser Chrome extension: a thin relay from the host to chrome.debugger for tabs the host opens.",
   "private": true,
   "type": "module",
   "files": ["manifest.json", "icons", "dist"],
@@ -9,7 +9,7 @@
     "test": "node --test --test-timeout=60000 test/*.test.mjs"
   },
   "devDependencies": {
-    "@webhand/protocol": "0.1.0"
+    "@pure-browser/protocol": "0.1.0"
   },
   "engines": {
     "node": ">=22.13"

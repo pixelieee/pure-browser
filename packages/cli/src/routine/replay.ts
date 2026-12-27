@@ -2,8 +2,17 @@
 // there or did not work. A plan is no permission: addresses and files are checked against the limits of this caller, and
 // steps that may be impossible to undo need the user's word, all of it before the first step.
 import { setTimeout as delay } from "node:timers/promises";
-import type { RequestEffect } from "@webhand/protocol";
-import { type Browser, type Page, type PageReading, type WebhandError, elements, isWrite, toErrorInfo, toRequestEffect } from "@webhand/driver";
+import type { RequestEffect } from "@pure-browser/protocol";
+import {
+  type Browser,
+  type Page,
+  type PageReading,
+  type PureBrowserError,
+  elements,
+  isWrite,
+  toErrorInfo,
+  toRequestEffect,
+} from "@pure-browser/driver";
 import { type Limits, admitFile, admitUrl } from "../limits.js";
 import { perform } from "./perform.js";
 import { type ActionRecord, type Asked, type Records, caused, originOf, recorded } from "./record.js";
@@ -376,7 +385,7 @@ class Player {
       try {
         return keep(browser.page(this.options.page));
       } catch (error) {
-        throw new Stopped({ why: "page", step: number, note: (error as WebhandError).message });
+        throw new Stopped({ why: "page", step: number, note: (error as PureBrowserError).message });
       }
     }
     // Another page of the routine is one that this run opened, at the right origin.

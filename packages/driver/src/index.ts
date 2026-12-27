@@ -1,4 +1,4 @@
-// @webhand/driver: drive Chrome through the DevTools protocol with an honest outcome for every action.
+// @pure-browser/driver: drive Chrome through the DevTools protocol with an honest outcome for every action.
 export { type ActOptions, type ActionSteps, type Verified, act } from "./act.js";
 export * as actions from "./actions.js";
 export type { ClickArgs, FillResult, TargetArgs, UploadResult } from "./actions.js";
@@ -6,7 +6,7 @@ export { Browser } from "./browser.js";
 export { type BrowserTarget, type Connection, connect, parseBrowserTarget } from "./connect.js";
 export * as elements from "./elements.js";
 export type { Beside, Description, Found, Identity, PageElement, PageReading, Wanted } from "./elements.js";
-export { WebhandError, cancelled, type WebhandErrorOptions, toErrorInfo } from "./errors.js";
+export { PureBrowserError, cancelled, type PureBrowserErrorOptions, toErrorInfo } from "./errors.js";
 export { type KeyChord, MODIFIERS, clickEvents, keyEvents, parseChord } from "./input.js";
 export { type LaunchOptions, type LaunchedChrome, findChrome, launchChrome } from "./launch.js";
 export { NetworkLog, type NetworkEntry, isWrite, toRequestEffect } from "./network.js";

@@ -1,8 +1,8 @@
 // Page: one tab, reached through one root session plus a child session per out-of-process iframe. It tracks what the
 // rest of the driver needs to act safely: the document epoch (refs are bound to it), main-frame loading, open
 // dialogs, the network log, and where each frame sits in the top-level viewport.
-import type { PageState } from "@webhand/protocol";
-import { cancelled, WebhandError } from "./errors.js";
+import type { PageState } from "@pure-browser/protocol";
+import { cancelled, PureBrowserError } from "./errors.js";
 import type { FrameNodes } from "./frames.js";
 import { isWrite, NetworkLog } from "./network.js";
 import { ACTIVE_ELEMENT } from "./pagescripts.js";
@@ -241,7 +241,7 @@ export class Page {
   /** Sends a command on one of this page's sessions; a closed page throws PAGE_CLOSED. */
   async send<T = unknown>(sessionId: string, method: string, params: Record<string, unknown> = {}, timeoutMs?: number): Promise<T> {
     if (this.closedReason)
-      throw new WebhandError("PAGE_CLOSED", `The page closed: ${this.closedReason}.`, { outcome: "not_applied", retrySafety: "safe" });
+      throw new PureBrowserError("PAGE_CLOSED", `The page closed: ${this.closedReason}.`, { outcome: "not_applied", retrySafety: "safe" });
     this.checkCancelled();
     return this.interruptible(this.transport.send<T>(sessionId, method, params, timeoutMs));
   }
@@ -289,7 +289,7 @@ export class Page {
     return read.result.value;
   }
 
-  /** Calls a page function, not an async one, with `this` bound to an element. Works while the page is halted. Bracketed [CODE] errors become WebhandErrors. */
+  /** Calls a page function, not an async one, with `this` bound to an element. Works while the page is halted. Bracketed [CODE] errors become PureBrowserErrors. */
   async callOn<T = unknown>(element: ElementHandle, functionDeclaration: string, args: unknown[] = []): Promise<T> {
     const objectId = await this.objectId(element);
     const read = await this.send<EvalResult>(element.sessionId, "Runtime.callFunctionOn", {
@@ -301,7 +301,7 @@ export class Page {
     if (read.exceptionDetails) {
       const message = describeException(read.exceptionDetails);
       const code = BRACKET_CODE.exec(message)?.[1];
-      if (code && isDriverCode(code)) throw new WebhandError(code, message.replace(BRACKET_CODE, ""));
+      if (code && isDriverCode(code)) throw new PureBrowserError(code, message.replace(BRACKET_CODE, ""));
       throw pageScriptError(message);
     }
     return read.result.value as T;
@@ -321,17 +321,17 @@ export class Page {
       expression: `(() => { const m = document.querySelectorAll(${JSON.stringify(target)}); return m.length === 1 ? m[0] : m.length; })()`,
       returnByValue: false,
     });
-    if (read.exceptionDetails) throw new WebhandError("INVALID_INPUT", `"${target}" is neither a ref (e12) nor a valid CSS selector.`);
+    if (read.exceptionDetails) throw new PureBrowserError("INVALID_INPUT", `"${target}" is neither a ref (e12) nor a valid CSS selector.`);
     if (read.result.type === "number") {
       const count = Number(read.result.value);
-      if (count === 0) throw new WebhandError("REF_NOT_FOUND", `No element matches ${JSON.stringify(target)}.`);
-      throw new WebhandError(
+      if (count === 0) throw new PureBrowserError("REF_NOT_FOUND", `No element matches ${JSON.stringify(target)}.`);
+      throw new PureBrowserError(
         "AMBIGUOUS_TARGET",
         `${count} elements match ${JSON.stringify(target)}. Use a ref from a snapshot, or a narrower selector.`,
       );
     }
     const objectId = read.result.objectId;
-    if (!objectId) throw new WebhandError("REF_NOT_FOUND", `No element matches ${JSON.stringify(target)}.`);
+    if (!objectId) throw new PureBrowserError("REF_NOT_FOUND", `No element matches ${JSON.stringify(target)}.`);
     return this.handleOf(this.sessionId, objectId);
   }
 
@@ -368,7 +368,7 @@ export class Page {
       return object.objectId;
     } catch (error) {
       if (error instanceof TransportError && error.reason === "protocol") {
-        throw new WebhandError("STALE_REF", "The element is no longer in the document. Take a new snapshot.");
+        throw new PureBrowserError("STALE_REF", "The element is no longer in the document. Take a new snapshot.");
       }
       throw error;
     }
@@ -386,7 +386,7 @@ export class Page {
     }
     await this.send(element.sessionId, "DOM.scrollIntoViewIfNeeded", { backendNodeId: element.backendNodeId }).catch((error: unknown) => {
       if (error instanceof TransportError && error.reason === "protocol")
-        throw new WebhandError("TARGET_NOT_INTERACTABLE", `The element cannot be scrolled into view: ${error.message}`);
+        throw new PureBrowserError("TARGET_NOT_INTERACTABLE", `The element cannot be scrolled into view: ${error.message}`);
       throw error;
     });
   }
@@ -404,7 +404,7 @@ export class Page {
   /** Navigates the main frame. Resolves when the navigation commits; NAVIGATION_FAILED when it cannot. */
   async navigate(url: string): Promise<void> {
     const result = await this.send<{ errorText?: string; loaderId?: string }>(this.sessionId, "Page.navigate", { url }, NAVIGATE_MS);
-    if (result.errorText) throw new WebhandError("NAVIGATION_FAILED", `Navigation to ${url} failed: ${result.errorText}.`);
+    if (result.errorText) throw new PureBrowserError("NAVIGATION_FAILED", `Navigation to ${url} failed: ${result.errorText}.`);
     if (result.loaderId) {
       this.loading = true;
       this.domReady = false;
@@ -413,7 +413,7 @@ export class Page {
 
   /** Accepts or dismisses the open dialog. */
   async handleDialog(accept: boolean, promptText?: string): Promise<void> {
-    if (!this.dialogState) throw new WebhandError("INVALID_INPUT", "No dialog is open.");
+    if (!this.dialogState) throw new PureBrowserError("INVALID_INPUT", "No dialog is open.");
     await this.send(this.sessionId, "Page.handleJavaScriptDialog", { accept, ...(promptText === undefined ? {} : { promptText }) });
   }
 
@@ -628,6 +628,6 @@ function describeException(details: NonNullable<EvalResult["exceptionDetails"]>)
 }
 
 /** A page's exception for the caller, quoted: the page chose the words. */
-function pageScriptError(message: string): WebhandError {
-  return new WebhandError("PAGE_SCRIPT_ERROR", `The page's JavaScript threw ${JSON.stringify(message)}.`);
+function pageScriptError(message: string): PureBrowserError {
+  return new PureBrowserError("PAGE_SCRIPT_ERROR", `The page's JavaScript threw ${JSON.stringify(message)}.`);
 }

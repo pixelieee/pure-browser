@@ -1,7 +1,7 @@
 // The lesson at the terminal: says plainly that it records, prints each step as it is seen, and ends when the user presses
 // a key in this terminal.
 import { setTimeout as delay } from "node:timers/promises";
-import type { Browser } from "@webhand/driver";
+import type { Browser } from "@pure-browser/driver";
 import { routineReport } from "./report.js";
 import { notRoutine } from "./routine.js";
 import type { Routines } from "./store.js";

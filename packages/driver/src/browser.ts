@@ -1,7 +1,7 @@
-// Browser: the pages one webhand session owns in one browser, over one Transport. Pages get short ids (p1, p2, ...)
-// that never repeat within a session. Popups opened by an owned page are adopted automatically and show up in the
-// opener's action effects. Pages the session did not open are never touched.
-import { WebhandError } from "./errors.js";
+// Browser: the pages one pure-browser session owns in one browser, over one Transport. Pages get short ids (p1, p2,
+// ...) that never repeat within a session. Popups opened by an owned page are adopted automatically and show up in
+// the opener's action effects. Pages the session did not open are never touched.
+import { PureBrowserError } from "./errors.js";
 import { Page } from "./page.js";
 import { RefCounter } from "./refs.js";
 import type { OpenedTarget, Transport } from "./transport/transport.js";
@@ -25,7 +25,7 @@ export class Browser {
   }
 
   /** Wraps a connected transport. Pass the ref counter of an earlier connection to keep its refs from being reused. */
-  static open(transport: Transport, group = "webhand", refs = new RefCounter()): Browser {
+  static open(transport: Transport, group = "pure-browser", refs = new RefCounter()): Browser {
     return new Browser(transport, group, refs);
   }
 
@@ -38,11 +38,11 @@ export class Browser {
   /** The page with the given id, or the current page. Throws NO_PAGE or PAGE_NOT_FOUND. */
   page(id?: string): Page {
     const wanted = id ?? this.currentId;
-    if (wanted === undefined) throw new WebhandError("NO_PAGE", "No page is open. Open one with `open <url>`.");
+    if (wanted === undefined) throw new PureBrowserError("NO_PAGE", "No page is open. Open one with `open <url>`.");
     const page = this.pages.get(wanted);
     if (!page) {
       const known = [...this.pages.keys()].join(", ") || "none";
-      throw new WebhandError("PAGE_NOT_FOUND", `No page ${wanted}. Open pages: ${known}.`);
+      throw new PureBrowserError("PAGE_NOT_FOUND", `No page ${wanted}. Open pages: ${known}.`);
     }
     return page;
   }
@@ -68,7 +68,7 @@ export class Browser {
   async closePage(id?: string): Promise<void> {
     const page = this.page(id);
     await this.transport.closePage(page.targetId).catch(() => undefined);
-    this.forget(page, "closed by webhand");
+    this.forget(page, "closed by pure-browser");
   }
 
   /** Closes every page this session owns and disconnects. */

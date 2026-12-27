@@ -1,12 +1,12 @@
 // The dependency rule of ARCHITECTURE.md, enforced. Every import in packages/*/src/**/*.ts must be allowed by
 // the "Dependency rule" table there (read from the file, so the doc and the check cannot drift), must go
-// through a package's public entry point (`@webhand/x`, never `@webhand/x/...`), and must not reach
+// through a package's public entry point (`@pure-browser/x`, never `@pure-browser/x/...`), and must not reach
 // into another package with a relative path. Run from the repo root: node scripts/check-deps.mjs
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const SCOPE = "@webhand/";
+const SCOPE = "@pure-browser/";
 
 /** The table's rows as { package: [packages it may import] }. Throws when the table is missing. */
 export function parseRule(markdown) {

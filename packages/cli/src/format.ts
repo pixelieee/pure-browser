@@ -1,8 +1,8 @@
-// Text for a model to read. Short lines, the outcome first, effects only when there are any. What a page wrote is marked
-// as such, so that its words are not taken for webhand's or the user's: short pieces (titles, dialog messages, names) are
-// quoted on their line, and longer ones stand between the marks of pageContent().
+// Text for a model to read. Short lines, the outcome first, effects only when there are any. What a page wrote is
+// marked as such, so that its words are not taken for pure-browser's or the user's: short pieces (titles, dialog
+// messages, names) are quoted on their line, and longer ones stand between the marks of pageContent().
 import { randomBytes } from "node:crypto";
-import type { ActionReport, Effects, ErrorInfo, PageState } from "@webhand/protocol";
+import type { ActionReport, Effects, ErrorInfo, PageState } from "@pure-browser/protocol";
 
 const MAX_LIST = 12;
 
@@ -73,7 +73,7 @@ export function formatReport(report: ActionReport, changes?: string[], advice = 
 const NEXT: Record<ErrorInfo["recovery"], string> = {
   fix_input: "fix the arguments",
   open_page: "open a page",
-  connect: "check the browser connection (webhand status)",
+  connect: "check the browser connection (pure-browser status)",
   snapshot: "take a new snapshot",
   inspect: "look at the page before deciding",
   handle_dialog: "accept or dismiss the dialog",

@@ -1,7 +1,7 @@
 // The Transport port: the only way the driver reaches a browser. Two adapters implement it: CdpTransport (a direct
-// DevTools WebSocket, for a Chrome that webhand launched or any --remote-debugging-port endpoint) and
-// ExtensionTransport (the webhand extension relaying chrome.debugger inside the user's own Chrome). Everything above
-// this file is written once and runs on both.
+// DevTools WebSocket, for a Chrome that pure-browser launched or any --remote-debugging-port endpoint) and
+// ExtensionTransport (the pure-browser extension relaying chrome.debugger inside the user's own Chrome). Everything
+// above this file is written once and runs on both.
 
 /** A DevTools protocol event, tagged with the session it came from. */
 export interface CdpEvent {

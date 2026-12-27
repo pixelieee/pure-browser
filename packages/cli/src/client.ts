@@ -4,8 +4,8 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { WebhandError } from "@webhand/driver";
-import type { ErrorInfo } from "@webhand/protocol";
+import { PureBrowserError } from "@pure-browser/driver";
+import type { ErrorInfo } from "@pure-browser/protocol";
 import type { Output } from "./commands.js";
 import type { Limits } from "./limits.js";
 import { type DaemonState, sessionFiles } from "./paths.js";
@@ -57,9 +57,9 @@ export async function ensureDaemon(options: ClientOptions): Promise<DaemonState>
   const running = await findDaemon(options);
   if (running) {
     if (options.browserExplicit && running.browser !== options.browser) {
-      throw new WebhandError(
+      throw new PureBrowserError(
         "INVALID_INPUT",
-        `Session "${options.session}" already runs with browser "${running.browser}". Run \`webhand stop\` first, or use another --session.`,
+        `Session "${options.session}" already runs with browser "${running.browser}". Run \`pure-browser stop\` first, or use another --session.`,
       );
     }
     return running;
@@ -69,8 +69,8 @@ export async function ensureDaemon(options: ClientOptions): Promise<DaemonState>
   const main = fileURLToPath(new URL("./main.js", import.meta.url));
   const nonce = randomBytes(8).toString("hex");
   const args = [main, "daemon", "--session", options.session, "--browser", options.browser, "--nonce", nonce, "--log", files.log];
-  const launcher = await startDetached(process.execPath, args, { ...process.env, WEBHAND_HOME: options.home });
-  if (launcher.failed) throw new WebhandError("NOT_CONNECTED", `Could not start the webhand daemon: ${launcher.failed}`);
+  const launcher = await startDetached(process.execPath, args, { ...process.env, PURE_BROWSER_HOME: options.home });
+  if (launcher.failed) throw new PureBrowserError("NOT_CONNECTED", `Could not start the pure-browser daemon: ${launcher.failed}`);
   // The wait starts once the launcher is done: on a loaded machine PowerShell alone can take seconds.
   const deadline = Date.now() + START_MS;
   while (Date.now() < deadline) {
@@ -78,7 +78,7 @@ export async function ensureDaemon(options: ClientOptions): Promise<DaemonState>
     if (state && state.nonce === nonce && (await healthy(state))) return state;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  throw new WebhandError("NOT_CONNECTED", await notStarted(files.log));
+  throw new PureBrowserError("NOT_CONNECTED", await notStarted(files.log));
 }
 
 const START_MS = 15_000;
@@ -86,7 +86,7 @@ const START_MS = 15_000;
 /** Why a daemon did not start, with the end of its log, so the caller need not go looking for the file. */
 export async function notStarted(log: string): Promise<string> {
   const text = await readFile(log, "utf8").catch(() => undefined);
-  const head = `The webhand daemon did not start within ${START_MS / 1000} s`;
+  const head = `The pure-browser daemon did not start within ${START_MS / 1000} s`;
   if (text === undefined) return `${head}, and its process wrote no log (${log}); the machine may be overloaded. Retry the command.`;
   const tail = text.trimEnd().split(/\r?\n/).slice(-8).join("\n").slice(-1500);
   return tail ? `${head}. Its log (${log}) ends:\n${tail}` : `${head}; its log (${log}) is empty. Retry the command.`;
@@ -160,10 +160,14 @@ export async function runRemote(
       ...(signal ? { signal } : {}),
     });
   } catch (error) {
-    throw new WebhandError("NOT_CONNECTED", `The webhand daemon stopped answering: ${error instanceof Error ? error.message : String(error)}.`, {
-      outcome: "unknown",
-      retrySafety: "verify_first",
-    });
+    throw new PureBrowserError(
+      "NOT_CONNECTED",
+      `The pure-browser daemon stopped answering: ${error instanceof Error ? error.message : String(error)}.`,
+      {
+        outcome: "unknown",
+        retrySafety: "verify_first",
+      },
+    );
   }
   return (await response.json()) as RunResult;
 }

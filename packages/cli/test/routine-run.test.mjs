@@ -4,13 +4,13 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
-import { findChrome } from "@webhand/driver";
+import { findChrome } from "@pure-browser/driver";
 import { runRemote } from "../dist/index.js";
 import { startHarness } from "./routine-harness.mjs";
 
 const chrome = findChrome();
 
-describe("running a routine", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHROME)" }, () => {
+describe("running a routine", { skip: chrome ? false : "no Chrome found (set PURE_BROWSER_CHROME)" }, () => {
   let close;
   let home;
   let daemon;

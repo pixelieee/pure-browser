@@ -1,6 +1,6 @@
 // Finds actions that may not be possible to undo, by the words on the element and by what the action sent when it was
 // saved. A guess from names: it asks once too often rather than once too seldom, and it cannot see what a harmless name
-// hides. The words are those of deskhand.
+// hides. The words are those of pure-computer.
 import type { Verb } from "./record.js";
 
 const ENGLISH = new RegExp(

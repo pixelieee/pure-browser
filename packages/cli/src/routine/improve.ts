@@ -1,5 +1,6 @@
-// Makes a routine shorter and surer from the records of its runs. A change is first a trial: the next run uses it, and
-// only a run that gets to the end keeps it. The version before stays and can be brought back. The rules are deskhand's.
+// Makes a routine shorter and surer from the records of its runs. A change is first a trial: the next run uses it,
+// and only a run that gets to the end keeps it. The version before stays and can be brought back. The rules are
+// pure-computer's.
 import type { ActionRecord } from "./record.js";
 import { type ActStep, type Change, type Routine, type Run, type StepRun, type Version, notRoutine, toStep } from "./routine.js";
 import type { Values } from "./slot.js";
@@ -141,7 +142,7 @@ export function restore(routine: Routine): Version {
 export function mend(routine: Routine, number: number, record: ActionRecord, values: Values): Version {
   const plan = structuredClone(routine.current.plan);
   const old = plan.steps[number - 1];
-  if (old?.kind !== "act") throw notRoutine(`Step ${number} is not one that webhand does.`);
+  if (old?.kind !== "act") throw notRoutine(`Step ${number} is not one that pure-browser does.`);
   if (record.do !== old.do) throw notRoutine(`Step ${number} is "${old.do}", but action ${record.number} is "${record.do}".`);
   const step = toStep(record, old.page, values, old.irreversible === true);
   if (step.kind !== "act") throw notRoutine(`Action ${record.number} is one that only the user can do.`);

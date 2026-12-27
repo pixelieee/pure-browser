@@ -1,11 +1,11 @@
 // Actions: everything that can change a page. Each one is a prepare/dispatch pair run through act(), so each returns
-// an ActionReport with observed effects or throws a WebhandError with an honest outcome.
+// an ActionReport with observed effects or throws a PureBrowserError with an honest outcome.
 import { existsSync } from "node:fs";
 import { basename, resolve as resolvePath } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import type { ActionReport } from "@webhand/protocol";
+import type { ActionReport } from "@pure-browser/protocol";
 import { type ActOptions, act } from "./act.js";
-import { WebhandError } from "./errors.js";
+import { PureBrowserError } from "./errors.js";
 import { clickEvents, keyEvents, parseChord } from "./input.js";
 import type { ElementHandle, Page } from "./page.js";
 import {
@@ -30,7 +30,7 @@ export interface TargetArgs {
 /** Turns "example.com" into "https://example.com/"; rejects what is not a URL. */
 export function normalizeUrl(input: string): string {
   const text = input.trim();
-  if (!text) throw new WebhandError("INVALID_INPUT", "The URL is empty.");
+  if (!text) throw new PureBrowserError("INVALID_INPUT", "The URL is empty.");
   const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(text)
     ? text
     : /^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?(\/|$)/i.test(text)
@@ -39,7 +39,7 @@ export function normalizeUrl(input: string): string {
   try {
     return new URL(withScheme).href;
   } catch {
-    throw new WebhandError("INVALID_INPUT", `"${input}" is not a URL.`);
+    throw new PureBrowserError("INVALID_INPUT", `"${input}" is not a URL.`);
   }
 }
 
@@ -70,7 +70,7 @@ export function history(page: Page, direction: "back" | "forward" | "reload", op
           "Page.getNavigationHistory",
         );
         const entry = entries[currentIndex + (direction === "back" ? -1 : 1)];
-        if (!entry) throw new WebhandError("INVALID_INPUT", `There is no page to go ${direction} to.`);
+        if (!entry) throw new PureBrowserError("INVALID_INPUT", `There is no page to go ${direction} to.`);
         return entry.id;
       },
       dispatch: async (entryId, markDispatched) => {
@@ -87,13 +87,13 @@ export function history(page: Page, direction: "back" | "forward" | "reload", op
 async function clickPoint(page: Page, element: ElementHandle): Promise<{ x: number; y: number }> {
   const inSelect = await page.callOn<boolean>(element, "function () { return this.tagName === 'OPTION' && !!this.closest('select'); }");
   if (inSelect)
-    throw new WebhandError(
+    throw new PureBrowserError(
       "TARGET_NOT_INTERACTABLE",
       "This is an option of a native <select>; use `select <select-ref> <value>` instead of clicking it.",
     );
   // Chrome would give the input to the outer page, and the report would say ok (see Page.attach).
   if (element.sessionId !== page.sessionId && (await page.evaluate("document.visibilityState", { userGesture: false })) === "hidden")
-    throw new WebhandError(
+    throw new PureBrowserError(
       "TARGET_NOT_INTERACTABLE",
       "The element is in a cross-site frame of a hidden tab, which mouse input does not reach. Bring the tab to the front.",
     );
@@ -207,11 +207,11 @@ export function fill(page: Page, args: TargetArgs & { text: string }, options: A
       prepare: async () => {
         const element = await page.resolve(args.target, args.epoch);
         const info = await page.callOn<EditInfo>(element, EDIT_INFO);
-        if (info.kind === "select") throw new WebhandError("TARGET_NOT_EDITABLE", "The element is a <select>; use `select` to choose an option.");
+        if (info.kind === "select") throw new PureBrowserError("TARGET_NOT_EDITABLE", "The element is a <select>; use `select` to choose an option.");
         if (info.kind === "none")
-          throw new WebhandError("TARGET_NOT_EDITABLE", "The element is not a text field. Fill an input, textarea or contenteditable element.");
+          throw new PureBrowserError("TARGET_NOT_EDITABLE", "The element is not a text field. Fill an input, textarea or contenteditable element.");
         if (info.disabled || info.readOnly)
-          throw new WebhandError("TARGET_NOT_INTERACTABLE", `The field is ${info.disabled ? "disabled" : "read-only"}.`);
+          throw new PureBrowserError("TARGET_NOT_INTERACTABLE", `The field is ${info.disabled ? "disabled" : "read-only"}.`);
         await page.scrollIntoView(element);
         return { element, info };
       },
@@ -221,7 +221,7 @@ export function fill(page: Page, args: TargetArgs & { text: string }, options: A
           await page.untilDialog(page.callOn(element, SET_NATIVE_VALUE, [args.text]));
         } else {
           const focused = await page.callOn<boolean>(element, FOCUS_SELECT_ALL);
-          if (!focused) throw new WebhandError("TARGET_NOT_INTERACTABLE", "The field did not take focus.");
+          if (!focused) throw new PureBrowserError("TARGET_NOT_INTERACTABLE", "The field did not take focus.");
           markDispatched();
           if (args.text === "") await dispatchKeys(page, "Delete");
           else await page.sendInput("Input.insertText", { text: args.text });
@@ -246,7 +246,7 @@ const describeElement = (element: unknown) => (element ? JSON.stringify(element)
 async function focus(page: Page, element: ElementHandle): Promise<void> {
   const { held, active } = await page.callOn<{ held: boolean; active: unknown }>(element, FOCUS);
   if (held) return;
-  throw new WebhandError("TARGET_NOT_INTERACTABLE", `The element did not take the focus; it is on ${describeElement(active)}. No key was sent.`);
+  throw new PureBrowserError("TARGET_NOT_INTERACTABLE", `The element did not take the focus; it is on ${describeElement(active)}. No key was sent.`);
 }
 
 /**
@@ -260,7 +260,7 @@ async function requireTextFocus(page: Page, target: ElementHandle | undefined): 
   const typable = info && info.kind !== "none" && info.kind !== "select" && !(info.kind === "input" && SETTER_TYPES.includes(info.type));
   if (typable && !info.disabled && !info.readOnly) return;
   const where = describeElement(active?.element);
-  throw new WebhandError(
+  throw new PureBrowserError(
     "TARGET_NOT_EDITABLE",
     typable
       ? `The focus is on a ${info.readOnly ? "read-only" : "disabled"} field: ${where}. Nothing was typed.`
@@ -321,11 +321,11 @@ export function select(page: Page, args: TargetArgs & { value: string }, options
         const element = await page.resolve(args.target, args.epoch);
         const info = await page.callOn<EditInfo>(element, EDIT_INFO);
         if (info.kind !== "select")
-          throw new WebhandError(
+          throw new PureBrowserError(
             "TARGET_NOT_EDITABLE",
             "The element is not a native <select>. For a custom dropdown, click it and then click the option.",
           );
-        if (info.disabled) throw new WebhandError("TARGET_NOT_INTERACTABLE", "The <select> is disabled.");
+        if (info.disabled) throw new PureBrowserError("TARGET_NOT_INTERACTABLE", "The <select> is disabled.");
         return element;
       },
       dispatch: async (element, markDispatched) => {
@@ -352,7 +352,7 @@ export function check(page: Page, args: TargetArgs & { checked: boolean }, optio
       prepare: async () => {
         const element = await page.resolve(args.target, args.epoch);
         const state = await page.callOn<boolean | null>(element, READ_CHECKED);
-        if (state === null) throw new WebhandError("TARGET_NOT_EDITABLE", "The element is not a checkbox, radio or switch.");
+        if (state === null) throw new PureBrowserError("TARGET_NOT_EDITABLE", "The element is not a checkbox, radio or switch.");
         if (state === args.checked) return { element, point: undefined };
         return { element, point: await clickPoint(page, element) };
       },
@@ -390,13 +390,13 @@ export function upload(page: Page, args: TargetArgs & { files: string[] }, optio
       prepare: async () => {
         const files = args.files.map((file) => resolvePath(file));
         const missing = files.filter((file) => !existsSync(file));
-        if (missing.length) throw new WebhandError("INVALID_INPUT", `File not found: ${missing.join(", ")}.`);
+        if (missing.length) throw new PureBrowserError("INVALID_INPUT", `File not found: ${missing.join(", ")}.`);
         const element = await page.resolve(args.target, args.epoch);
         const isFile = await page.callOn<boolean>(
           element,
           "function () { return String(this.tagName).toLowerCase() === 'input' && this.type === 'file'; }",
         );
-        if (!isFile) throw new WebhandError("TARGET_NOT_EDITABLE", "The element is not an <input type=file>.");
+        if (!isFile) throw new PureBrowserError("TARGET_NOT_EDITABLE", "The element is not an <input type=file>.");
         return { element, files };
       },
       dispatch: async ({ element, files }, markDispatched) => {
@@ -460,7 +460,7 @@ export function dialog(page: Page, args: { accept: boolean; text?: string }, opt
     page,
     {
       prepare: async () => {
-        if (!page.dialog) throw new WebhandError("INVALID_INPUT", "No dialog is open.");
+        if (!page.dialog) throw new PureBrowserError("INVALID_INPUT", "No dialog is open.");
         return page.dialog;
       },
       dispatch: async (open, markDispatched) => {

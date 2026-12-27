@@ -1,6 +1,6 @@
 // Does an action by its name, as the command of that name does it. For routines, whose steps are data.
-import type { ActionReport } from "@webhand/protocol";
-import { type ActOptions, type Page, actions } from "@webhand/driver";
+import type { ActionReport } from "@pure-browser/protocol";
+import { type ActOptions, type Page, actions } from "@pure-browser/driver";
 import type { Asked } from "./record.js";
 
 /** The direction and the pixels of a scroll in one text, and back: `down 600`. */

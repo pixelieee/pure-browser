@@ -1,8 +1,8 @@
 // Observations: reading a page without changing it. Snapshot (accessibility tree with refs, across iframes and
 // out-of-process frames), text, screenshot, waits and the network log.
 import { setTimeout as delay } from "node:timers/promises";
-import type { PageState } from "@webhand/protocol";
-import { WebhandError } from "./errors.js";
+import type { PageState } from "@pure-browser/protocol";
+import { PureBrowserError } from "./errors.js";
 import { type FrameNodes, readFrames } from "./frames.js";
 import { type NetworkEntry, isWrite } from "./network.js";
 import type { Page } from "./page.js";
@@ -38,7 +38,7 @@ function render(page: Page, { sessionId, nodes, frames }: FrameNodes, maxLines: 
 /** Takes an accessibility snapshot of the page. Interactive elements carry refs valid for this document epoch. */
 export async function snapshot(page: Page, args: SnapshotArgs = {}): Promise<SnapshotResult> {
   if (page.dialog) {
-    throw new WebhandError(
+    throw new PureBrowserError(
       "DIALOG_OPEN",
       `A ${page.dialog.type} dialog is open: ${JSON.stringify(page.dialog.message)}. Accept or dismiss it first.`,
     );
@@ -48,7 +48,7 @@ export async function snapshot(page: Page, args: SnapshotArgs = {}): Promise<Sna
   const frames = await readFrames(page);
   page.lastFrames = frames;
   if (args.find !== undefined || args.interactive) {
-    if (args.diff) throw new WebhandError("INVALID_INPUT", "--diff cannot be combined with --find or --interactive.");
+    if (args.diff) throw new PureBrowserError("INVALID_INPUT", "--diff cannot be combined with --find or --interactive.");
     // A filtered view: rendered whole, then filtered. It is not kept as the snapshot later diffs compare against.
     const needle = args.find?.toLowerCase();
     const all = render(page, frames, FILTER_LINES);
@@ -115,7 +115,7 @@ export async function screenshot(
     );
     const origin = await page.frameOrigin(element.sessionId);
     const metrics = await page.send<{ cssVisualViewport: { pageX: number; pageY: number } }>(page.sessionId, "Page.getLayoutMetrics");
-    if (rect.width < 1 || rect.height < 1) throw new WebhandError("TARGET_NOT_INTERACTABLE", "The element has no visible area.");
+    if (rect.width < 1 || rect.height < 1) throw new PureBrowserError("TARGET_NOT_INTERACTABLE", "The element has no visible area.");
     params.clip = {
       x: rect.x + origin.x + metrics.cssVisualViewport.pageX,
       y: rect.y + origin.y + metrics.cssVisualViewport.pageY,
@@ -152,13 +152,13 @@ export interface WaitArgs {
 /** Waits for a condition; throws TIMEOUT when it does not hold in time. Returns the page state when it holds. */
 export async function wait(page: Page, args: WaitArgs): Promise<PageState> {
   const conditions = [args.text, args.textGone, args.selector, args.url, args.idle || undefined].filter((value) => value !== undefined);
-  if (conditions.length !== 1) throw new WebhandError("INVALID_INPUT", "Give exactly one of --text, --gone, --selector, --url or --idle.");
+  if (conditions.length !== 1) throw new PureBrowserError("INVALID_INPUT", "Give exactly one of --text, --gone, --selector, --url or --idle.");
   const timeoutMs = args.timeoutMs ?? 10_000;
   if (args.idle) {
     const idle = await page.settle(timeoutMs);
     page.checkCancelled();
     if (!idle)
-      throw new WebhandError("TIMEOUT", `The page did not become idle within ${timeoutMs} ms.`, {
+      throw new PureBrowserError("TIMEOUT", `The page did not become idle within ${timeoutMs} ms.`, {
         detail: {
           busy: page.network
             .busy()
@@ -176,17 +176,17 @@ export async function wait(page: Page, args: WaitArgs): Promise<PageState> {
   else probe = `location.href.includes(${JSON.stringify(args.url)})`;
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    if (page.closed) throw new WebhandError("PAGE_CLOSED", `The page closed: ${page.closed}.`);
-    if (page.dialog) throw new WebhandError("DIALOG_OPEN", `A ${page.dialog.type} dialog is open: ${JSON.stringify(page.dialog.message)}.`);
+    if (page.closed) throw new PureBrowserError("PAGE_CLOSED", `The page closed: ${page.closed}.`);
+    if (page.dialog) throw new PureBrowserError("DIALOG_OPEN", `A ${page.dialog.type} dialog is open: ${JSON.stringify(page.dialog.message)}.`);
     const holds = await page.evaluate(probe, { userGesture: false, timeoutMs: Math.max(1, deadline - Date.now()) }).catch((error: unknown) => {
-      if (error instanceof WebhandError && error.code === "PAGE_SCRIPT_ERROR" && args.selector !== undefined)
-        throw new WebhandError("INVALID_INPUT", `Invalid selector ${JSON.stringify(args.selector)}.`);
+      if (error instanceof PureBrowserError && error.code === "PAGE_SCRIPT_ERROR" && args.selector !== undefined)
+        throw new PureBrowserError("INVALID_INPUT", `Invalid selector ${JSON.stringify(args.selector)}.`);
       return false; // The document is being replaced, or a script holds it; try again while there is time.
     });
     page.checkCancelled();
     if (holds === true) return page.state();
     const left = deadline - Date.now();
-    if (left <= 0) throw new WebhandError("TIMEOUT", `The condition did not hold within ${timeoutMs} ms.`);
+    if (left <= 0) throw new PureBrowserError("TIMEOUT", `The condition did not hold within ${timeoutMs} ms.`);
     // Page content changes without an event the driver sees, so poll; 150 ms keeps a wait cheap and prompt.
     await delay(Math.min(150, left));
   }
@@ -222,15 +222,15 @@ export async function responseBody(
   args: { id: string; maxChars?: number },
 ): Promise<{ body: string; truncated: boolean; base64: boolean }> {
   const entry = page.network.find(args.id);
-  if (!entry) throw new WebhandError("INVALID_INPUT", `No request ${args.id} in this page's log. List requests with \`network\`.`);
+  if (!entry) throw new PureBrowserError("INVALID_INPUT", `No request ${args.id} in this page's log. List requests with \`network\`.`);
   if (entry.state !== "finished")
-    throw new WebhandError("INVALID_INPUT", `Request ${args.id} is ${entry.state}; only finished requests have a body.`);
+    throw new PureBrowserError("INVALID_INPUT", `Request ${args.id} is ${entry.state}; only finished requests have a body.`);
   const read = entry.body
     ? { body: entry.body.body, base64Encoded: entry.body.base64 }
     : await page
         .send<{ body: string; base64Encoded: boolean }>(entry.sessionId, "Network.getResponseBody", { requestId: entry.requestId })
         .catch(() => {
-          throw new WebhandError("INVALID_INPUT", `The browser no longer holds the body of request ${args.id}.`);
+          throw new PureBrowserError("INVALID_INPUT", `The browser no longer holds the body of request ${args.id}.`);
         });
   if (read.base64Encoded) return { body: `<binary, ${Math.round((read.body.length * 3) / 4)} bytes>`, truncated: false, base64: true };
   const max = args.maxChars ?? 50_000;

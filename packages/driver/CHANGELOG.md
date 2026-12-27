@@ -17,9 +17,9 @@
 - `Page.exclusive` takes an `AbortSignal`. A command cancelled before its first input ends with `CANCELLED`.
 - `listenForExtension` takes the pairing `token` and accepts only an extension that proves it holds it.
 - An action waits for a popup that its page asked for. On a slow machine the report could miss it.
-- A click in a cross-site frame reaches it when the tab is not in front. It used to go to the outer page, and the report
-  said `ok`. A tab of webhand now counts as visible and focused for its page; where Chrome does not allow that, such a
-  click is refused.
+- A click in a cross-site frame reaches it when the tab is not in front. It used to go to the outer page, and the
+  report said `ok`. A tab of pure-browser now counts as visible and focused for its page; where Chrome does not allow
+  that, such a click is refused.
 - A click no longer waits for the page to draw a frame before it presses. In a tab that is not in front that took up to a
   second.
 - `elements` reads what can be acted on in all frames of a page, describes an element by what it is and what is around it,

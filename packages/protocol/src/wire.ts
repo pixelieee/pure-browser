@@ -6,13 +6,13 @@
 // pairing token before anything else is said: hello (nonce), welcome (nonce, proof), proof. The token never travels.
 
 /** Bump on any incompatible change. The host refuses an extension with another major version. */
-export const WIRE_PROTOCOL = 2;
+export const WIRE_PROTOCOL = 3;
 
 /** Ports the host may listen on for the extension, tried in order. The extension probes the same list. */
 export const EXTENSION_PORTS: readonly number[] = Object.freeze([47290, 47291, 47292, 47293, 47294, 47295, 47296, 47297]);
 
 /** The WebSocket path the extension connects to. */
-export const EXTENSION_PATH = "/webhand/extension";
+export const EXTENSION_PATH = "/pure-browser/extension";
 
 /** First message from the extension after the socket opens. */
 export interface HelloMessage {
@@ -39,7 +39,7 @@ export interface ProofMessage {
  * keeps a program on another port from passing the messages on to the real host and taking its place.
  */
 export function proofText(side: "host" | "extension", port: number, extensionNonce: string, hostNonce: string): string {
-  return `webhand ${WIRE_PROTOCOL} ${side} ${port} ${extensionNonce} ${hostNonce}`;
+  return `pure-browser ${WIRE_PROTOCOL} ${side} ${port} ${extensionNonce} ${hostNonce}`;
 }
 
 /** A request from the host. `id` is unique per connection. */

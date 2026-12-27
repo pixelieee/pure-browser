@@ -42,7 +42,7 @@ const QUIET_MS = 100;
 /** Gives one of `kind`, `target` and `value` of what the page side has heard, or what `value()` gives. */
 type Ask = (expression: string, returnByValue?: boolean) => Promise<{ value?: unknown; objectId?: string }>;
 
-const WORLD = "webhand";
+const WORLD = "pure-browser";
 
 interface Paused {
   callFrames: { callFrameId: string; location: { scriptId: string } }[];
@@ -66,7 +66,7 @@ export async function outline(page: Page): Promise<void> {
 
 class Watcher {
   /** The page side is known by a name that no page can guess, and by its isolated world. */
-  private readonly script = `webhand-${crypto.randomUUID()}.js`;
+  private readonly script = `pure-browser-${crypto.randomUUID()}.js`;
   /** The page side calls the host by it. Only its own world has it. */
   private readonly binding = `${this.script}:tell`;
   private readonly own = new Set<string>();

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { describe, test } from "node:test";
 import { WebSocket } from "ws";
-import { WIRE_PROTOCOL, proofText } from "@webhand/protocol";
+import { WIRE_PROTOCOL, proofText } from "@pure-browser/protocol";
 import { EXTENSION_ID, listenForExtension } from "../dist/index.js";
 
 const PORT = 47391;
@@ -17,7 +17,7 @@ const prove = (token, ...what) =>
 /** Connects as the extension would, and proves that it holds `token`. Resolves with the socket and the host's answer to hello. */
 function fakeExtension({ origin = `chrome-extension://${EXTENSION_ID}`, protocol = WIRE_PROTOCOL, token = TOKEN } = {}) {
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(`ws://127.0.0.1:${PORT}/webhand/extension`, { origin });
+    const socket = new WebSocket(`ws://127.0.0.1:${PORT}/pure-browser/extension`, { origin });
     socket.once("error", reject);
     socket.once("unexpected-response", (_, response) => reject(new Error(`HTTP ${response.statusCode}`)));
     socket.once("open", () => socket.send(JSON.stringify({ type: "hello", protocol, extensionVersion: "0.1.0", userAgent: "test", nonce: "e" })));
@@ -55,7 +55,7 @@ describe("ExtensionTransport", () => {
     try {
       const { answer } = await fakeExtension({ protocol: 1 });
       assert.equal(answer.type, "rejected");
-      await assert.rejects(listener.next(1), /was not accepted: it speaks protocol 1.*webhand extension/);
+      await assert.rejects(listener.next(1), /was not accepted: it speaks protocol 1.*pure-browser extension/);
     } finally {
       await listener.close();
     }

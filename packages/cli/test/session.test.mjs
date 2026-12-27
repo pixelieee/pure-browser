@@ -1,5 +1,5 @@
 // The order commands run in, and a page whose script never ends, against a real headless Chrome with a throwaway
-// profile and pages on loopback. The Chrome part skips when none is installed (set WEBHAND_CHROME to one).
+// profile and pages on loopback. The Chrome part skips when none is installed (set PURE_BROWSER_CHROME to one).
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { after, before, describe, test } from "node:test";
-import { findChrome } from "@webhand/driver";
+import { findChrome } from "@pure-browser/driver";
 import { Session, runDaemon, runRemote } from "../dist/index.js";
 
 const chrome = findChrome();
@@ -35,7 +35,7 @@ describe("session order", () => {
   });
 });
 
-describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHROME)" }, () => {
+describe("in Chrome", { skip: chrome ? false : "no Chrome found (set PURE_BROWSER_CHROME)" }, () => {
   // Short enough for a test, long enough for a loaded machine to answer an ordinary call.
   const CALL_MS = 5000;
   let home;
@@ -50,7 +50,7 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
   };
 
   before(async () => {
-    home = await mkdtemp(join(tmpdir(), "webhand-stuck-"));
+    home = await mkdtemp(join(tmpdir(), "pure-browser-stuck-"));
     // The button sends its write, waits until the server has it, and then never gives the page back.
     const html = `<button id="go">Go</button><script>document.getElementById('go').onclick = () => {
       const request = new XMLHttpRequest(); request.open('POST', '/write', false); request.send(); for (;;); };</script>`;
@@ -92,7 +92,7 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
     await run("open", { url: `${origin}/order` });
     const before = posts;
     let heldResponse;
-    const env = { ...process.env, WEBHAND_HOME: home, WEBHAND_SESSION: "t", WEBHAND_BROWSER: "" };
+    const env = { ...process.env, PURE_BROWSER_HOME: home, PURE_BROWSER_SESSION: "t", PURE_BROWSER_BROWSER: "" };
     const child = spawn(process.execPath, [fileURLToPath(new URL("../dist/main.js", import.meta.url)), "mcp"], {
       env,
       stdio: ["pipe", "pipe", "inherit"],

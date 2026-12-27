@@ -13,17 +13,21 @@
 - An MCP cancellation (`notifications/cancelled`) stops the command, as does ending the CLI while it runs. A command that
   had sent no input changes nothing. When input had gone in, the next answer of the session carries the report of the
   cancelled command.
-- `webhand extension` writes a copy of the extension to `~/.webhand/extension`, paired with this webhand, and prints that
-  folder. Load it in place of the folder in the repository.
+- `pure-browser extension` writes a copy of the extension to `~/.pure-browser/extension`, paired with this
+  pure-browser, and prints that folder. Load it in place of the folder in the repository.
 - Text that a page wrote is marked as page content in snapshots, `text`, `body`, script results and page changes. The data
   of `--json` is unchanged.
-- Breaking: `eval` is off, `open` takes only `http`, `https` and `about` addresses, and `upload` and `screenshot --out`
-  are limited to the working folder. `WEBHAND_ALLOW` and `WEBHAND_DIR` change that. Relative paths start in the caller's
-  folder; they used to start where the daemon had been started.
+- Breaking: `eval` is off, `open` takes only `http`, `https` and `about` addresses, and `upload` and
+  `screenshot --out` are limited to the working folder. `PURE_BROWSER_ALLOW` and `PURE_BROWSER_DIR` change that.
+  Relative paths start in the caller's folder; they used to start where the daemon had been started.
 - `routine` saves what was done in a session and repeats it with other values: `history`, `save`, `list`, `show`, `run`. A
   run stops at the first element that is not there exactly once and at the first step that does not work, and asks for the
   user's word before the first step when one may be impossible to undo.
 - A routine learns from its runs: waits, looks and scrolls that were not needed are left out, and so are ids that are new
   every time. `routine mend` teaches a step the element that was used by hand, `routine restore` goes back one version.
-- `webhand teach <name> <url>` makes a routine of what the user does once in a tab. It is typed at a terminal, shows that it
-  records, and ends there.
+- `pure-browser teach <name> <url>` makes a routine of what the user does once in a tab. It is typed at a terminal,
+  shows that it records, and ends there.
+- Breaking: webhand is called pure-browser now: the command, the packages, the MCP server, `PURE_BROWSER_*` instead of
+  `WEBHAND_*`, and `~/.pure-browser` instead of `~/.webhand`. Nothing looks for the old names. To do once, if webhand was
+  used here: `webhand stop`; rename `~/.webhand` to `~/.pure-browser`, which keeps the routines and the pairing; rename the
+  variables and the MCP entry; `pure-browser extension`, and load the folder that it prints in chrome://extensions.

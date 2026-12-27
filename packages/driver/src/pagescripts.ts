@@ -1,6 +1,6 @@
 // Functions that run inside the page through Runtime.callFunctionOn, with `this` bound to the target element. Each is
 // source text so it can be shipped as is. They throw Error("[CODE] message") for expected failures; actions.ts maps
-// the bracketed code to a WebhandError.
+// the bracketed code to a PureBrowserError.
 
 /** A short description of an element for error messages: tag, role, id and accessible-ish name. */
 export const DESCRIBE = `function () {

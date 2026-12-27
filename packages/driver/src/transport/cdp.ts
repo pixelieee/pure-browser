@@ -1,5 +1,6 @@
 // CdpTransport: the Transport over a browser-level DevTools WebSocket, with flat sessions. Used for a Chrome that
-// webhand launches itself (CI, automated evaluation, a dedicated profile) and for any --remote-debugging-port endpoint.
+// pure-browser launches itself (CI, automated evaluation, a dedicated profile) and for any --remote-debugging-port
+// endpoint.
 import { CALL_MS, type CdpEvent, type OpenedTarget, type PageTarget, type Settlers, type Transport, TransportError, limited } from "./transport.js";
 
 interface Pending extends Settlers {
@@ -82,7 +83,7 @@ export class CdpTransport implements Transport {
 
   async close(): Promise<void> {
     this.socket.close();
-    this.shutdown("the browser connection was closed by webhand");
+    this.shutdown("the browser connection was closed by pure-browser");
   }
 
   /** Starts target discovery, so popups and closed tabs are reported. Called once by connectCdp. */

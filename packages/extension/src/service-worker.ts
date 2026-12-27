@@ -1,8 +1,8 @@
-// The webhand relay. It connects out to the webhand host on loopback that holds its pairing token, opens tabs in a named
-// tab group when asked, attaches chrome.debugger only to those tabs (and popups they open), and forwards protocol
-// commands and events. It holds no browser logic. When the host goes away it detaches from every tab, so nothing stays
-// under control.
-import type { ExtensionEvent, ExtensionReply, ExtensionTab, HelloMessage, HostRequest, ProofMessage, WelcomeMessage } from "@webhand/protocol";
+// The pure-browser relay. It connects out to the pure-browser host on loopback that holds its pairing token, opens
+// tabs in a named tab group when asked, attaches chrome.debugger only to those tabs (and popups they open), and
+// forwards protocol commands and events. It holds no browser logic. When the host goes away it detaches from every
+// tab, so nothing stays under control.
+import type { ExtensionEvent, ExtensionReply, ExtensionTab, HelloMessage, HostRequest, ProofMessage, WelcomeMessage } from "@pure-browser/protocol";
 import { EXTENSION_PATH, EXTENSION_PORTS, WIRE_PROTOCOL, proofText } from "./wire.js";
 
 let socket: WebSocket | undefined;
@@ -17,7 +17,7 @@ function emit(event: ExtensionEvent): void {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
 }
 
-/** The key made from the pairing token, or undefined when this copy of the extension was not made by `webhand extension`. */
+/** The key made from the pairing token, or undefined when this copy of the extension was not made by `pure-browser extension`. */
 async function pairingKey(): Promise<CryptoKey | undefined> {
   try {
     const { token } = (await (await fetch(chrome.runtime.getURL("pairing.json"))).json()) as { token?: unknown };
@@ -35,7 +35,9 @@ const fromHex = (text: string) => Uint8Array.from(text.match(/[0-9a-f]{2}/g) ?? 
 async function setStatus(connected: boolean): Promise<void> {
   await chrome.action.setBadgeText({ text: connected ? "on" : "" });
   await chrome.action.setBadgeBackgroundColor({ color: "#1a73e8" });
-  await chrome.action.setTitle({ title: connected ? `Webhand: connected, ${attached.size} tab(s) under control` : "Webhand: not connected" });
+  await chrome.action.setTitle({
+    title: connected ? `Pure Browser: connected, ${attached.size} tab(s) under control` : "Pure Browser: not connected",
+  });
 }
 
 /** Tries each host port once. Resolves when a host accepted the hello, or when none did. */
@@ -45,7 +47,7 @@ async function connect(): Promise<void> {
   try {
     const key = await pairingKey();
     if (!key) {
-      await chrome.action.setTitle({ title: "Webhand: not paired. Run `webhand extension` and load the folder it prints." });
+      await chrome.action.setTitle({ title: "Pure Browser: not paired. Run `pure-browser extension` and load the folder it prints." });
       return;
     }
     for (const port of EXTENSION_PORTS) {
@@ -160,7 +162,7 @@ async function groupFor(title: string, windowId: number): Promise<number | undef
 
 /** Throws unless the host was given the tab. The user's other tabs are none of its business. */
 function requireGiven(tabId: number): void {
-  if (!given.has(tabId)) throw new Error(`tab ${tabId} was not opened by webhand`);
+  if (!given.has(tabId)) throw new Error(`tab ${tabId} was not opened by pure-browser`);
 }
 
 async function handle(request: HostRequest): Promise<unknown> {
@@ -269,9 +271,9 @@ chrome.tabs.onCreated.addListener((tab) => {
 });
 
 // Retry the host every 30 seconds (the shortest alarm period), plus once at start-up.
-void chrome.alarms.create("webhand-connect", { periodInMinutes: 0.5 });
+void chrome.alarms.create("pure-browser-connect", { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === "webhand-connect") void connect();
+  if (alarm.name === "pure-browser-connect") void connect();
 });
 void setStatus(false);
 void connect();

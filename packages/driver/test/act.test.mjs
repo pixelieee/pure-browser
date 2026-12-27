@@ -1,7 +1,7 @@
 // The outcome contract of act(), with a fake page: what a failure at each point reports.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { NetworkLog, TransportError, WebhandError, act } from "../dist/index.js";
+import { NetworkLog, TransportError, PureBrowserError, act } from "../dist/index.js";
 
 function fakePage(overrides = {}) {
   const network = new NetworkLog();
@@ -29,7 +29,7 @@ const write = (page, requestId) =>
 
 const rejects = async (promise, check) => {
   await assert.rejects(promise, (error) => {
-    assert.ok(error instanceof WebhandError, `expected a WebhandError, got ${error}`);
+    assert.ok(error instanceof PureBrowserError, `expected a PureBrowserError, got ${error}`);
     check(error);
     return true;
   });
@@ -145,7 +145,7 @@ describe("act", () => {
         prepare: async () => 1,
         dispatch: async (_, mark) => {
           mark();
-          throw new WebhandError("OPTION_NOT_FOUND", 'No option "XL".');
+          throw new PureBrowserError("OPTION_NOT_FOUND", 'No option "XL".');
         },
       }),
       (error) => assert.equal(error.outcome, "not_applied"),

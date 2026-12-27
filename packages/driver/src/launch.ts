@@ -1,16 +1,17 @@
-// Launching a Chrome that webhand owns: a separate profile with a DevTools port. Used for CI, automated evaluation and
-// people who want agents kept away from their own profile. The user's daily Chrome is reached through the extension.
+// Launching a Chrome that pure-browser owns: a separate profile with a DevTools port. Used for CI, automated
+// evaluation and people who want agents kept away from their own profile. The user's daily Chrome is reached through
+// the extension.
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { WebhandError } from "./errors.js";
+import { PureBrowserError } from "./errors.js";
 
 /** How to start Chrome. */
 export interface LaunchOptions {
-  /** Chrome or Chromium binary. Default: WEBHAND_CHROME, then the usual install locations. */
+  /** Chrome or Chromium binary. Default: PURE_BROWSER_CHROME, then the usual install locations. */
   executablePath?: string;
   /** Run without a window. Default true. */
   headless?: boolean;
@@ -45,18 +46,18 @@ const CANDIDATES: Record<string, string[]> = {
   linux: ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium"],
 };
 
-/** The Chrome binary to use: WEBHAND_CHROME when set, else the first installed candidate, else undefined. */
+/** The Chrome binary to use: PURE_BROWSER_CHROME when set, else the first installed candidate, else undefined. */
 export function findChrome(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string | undefined {
-  if (env.WEBHAND_CHROME) return env.WEBHAND_CHROME;
+  if (env.PURE_BROWSER_CHROME) return env.PURE_BROWSER_CHROME;
   return (CANDIDATES[platform] ?? CANDIDATES.linux ?? []).find((path) => existsSync(path));
 }
 
 /** Starts Chrome with a DevTools port and resolves once its browser WebSocket URL is known. */
 export async function launchChrome(options: LaunchOptions = {}): Promise<LaunchedChrome> {
   const executable = options.executablePath ?? findChrome();
-  if (!executable) throw new WebhandError("NOT_CONNECTED", "Chrome was not found. Install Chrome or set WEBHAND_CHROME to its path.");
+  if (!executable) throw new PureBrowserError("NOT_CONNECTED", "Chrome was not found. Install Chrome or set PURE_BROWSER_CHROME to its path.");
   const ownsProfile = options.userDataDir === undefined;
-  const userDataDir = options.userDataDir ?? (await mkdtemp(join(tmpdir(), "webhand-chrome-")));
+  const userDataDir = options.userDataDir ?? (await mkdtemp(join(tmpdir(), "pure-browser-chrome-")));
   const args = [
     "--remote-debugging-port=0",
     `--user-data-dir=${userDataDir}`,
@@ -102,11 +103,11 @@ async function readEndpoint(userDataDir: string, child: ChildProcess, timeoutMs:
   const file = join(userDataDir, "DevToolsActivePort");
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (child.exitCode !== null) throw new WebhandError("NOT_CONNECTED", `Chrome exited during startup with code ${child.exitCode}.`);
+    if (child.exitCode !== null) throw new PureBrowserError("NOT_CONNECTED", `Chrome exited during startup with code ${child.exitCode}.`);
     const text = await readFile(file, "utf8").catch(() => "");
     const [port, path] = text.split(/\r?\n/);
     if (port && path) return `ws://127.0.0.1:${port}${path}`;
     await delay(50);
   }
-  throw new WebhandError("NOT_CONNECTED", `Chrome did not open its DevTools port within ${timeoutMs} ms.`);
+  throw new PureBrowserError("NOT_CONNECTED", `Chrome did not open its DevTools port within ${timeoutMs} ms.`);
 }

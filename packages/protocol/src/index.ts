@@ -1,4 +1,4 @@
-// @webhand/protocol: the types every layer shares. No runtime logic beyond constants and small guards.
+// @pure-browser/protocol: the types every layer shares. No runtime logic beyond constants and small guards.
 export type { Outcome, RetrySafety, Recovery } from "./outcome.js";
 export { ERRORS, isErrorCode } from "./errors.js";
 export type { ErrorCode, ErrorInfo, ErrorSpec } from "./errors.js";

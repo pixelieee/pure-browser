@@ -1,5 +1,5 @@
 // The driver against small pages in a real headless Chrome with a throwaway profile. Each page is served from loopback
-// by the test that needs it. Skips when no Chrome is installed (set WEBHAND_CHROME to one).
+// by the test that needs it. Skips when no Chrome is installed (set PURE_BROWSER_CHROME to one).
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { after, before, describe, test } from "node:test";
@@ -24,7 +24,7 @@ async function serving(routes, use) {
   }
 }
 
-describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHROME)" }, () => {
+describe("in Chrome", { skip: chrome ? false : "no Chrome found (set PURE_BROWSER_CHROME)" }, () => {
   let connection;
   let page;
   before(async () => {
