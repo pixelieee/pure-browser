@@ -75,6 +75,18 @@ describe("watch", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHROME)
     ]);
   });
 
+  test("a text halts nothing, since a key that comes during a halt is lost", async () => {
+    await start("<input aria-label=Who>");
+    let halts = 0;
+    const off = connection.browser.transport.onEvent(({ sessionId, method }) => {
+      if (sessionId === page.sessionId && method === "Debugger.paused") halts++;
+    });
+    await actions.type(page, { target: "input", text: "Ada" });
+    assert.deepEqual(await until(1), [["text", "textbox Who", "Ada"]]);
+    off();
+    assert.equal(halts, 0);
+  });
+
   test("Enter: sends a form, makes a new line, or is taken by the page", async () => {
     await start(`<form onsubmit="event.preventDefault()"><input aria-label="Find"><button>Look</button></form><textarea aria-label="Note"></textarea>
       <textarea aria-label="Chat" onkeydown="if (event.key === 'Enter') { event.preventDefault(); this.value = ''; }"></textarea>`);

@@ -1,5 +1,6 @@
-// The page side of watching a user: hears what they do before the page does, and halts the page at once so that the host
-// can read what it was done to. It runs in an isolated world, where the page can neither see nor call it, and counts only
+// The page side of watching a user: hears what they do before the page does. At a click or a key it halts the page, so that
+// the host can read what it was done to; a text it only tells, since input that comes during a halt is lost. It runs in an
+// isolated world, where the page can neither see nor call it, and counts only
 // what Chrome marks as trusted: a click that a script makes is not the user's.
 
 /** What was heard: a step, or one of `elsewhere` (in a document of another origin) and `lost` (what cannot be repeated). */
@@ -8,9 +9,16 @@ export type HeardKind = "click" | "check" | "uncheck" | "select" | "text" | "upl
 /**
  * The script for documents of `origin`; in others it tells only that the user did something. Each halt is a call of `hold`:
  * its kind, the element, and a function that gives the text, which the host calls only for a field that is not secret.
+ * `binding` is a function of this world that calls the host with the place in `told` of a text.
  */
-export const watchScript = (origin: string, name: string): string => `(() => {
+export const watchScript = (origin: string, name: string, binding: string): string => `(() => {
   const hold = (kind, target, value) => { debugger; };
+  const told = self.told = [];
+  // The host adds the binding when this script has begun, so it may still be missing for a moment.
+  const tell = (kind, target, value) => {
+    const to = self[${JSON.stringify(binding)}];
+    if (to) to(String(told.push({ kind, target, value }) - 1)); else hold(kind, target, value);
+  };
   const on = (type, hear) => addEventListener(type, (event) => { if (event.isTrusted) hear(event, event.composedPath().filter((one) => one.nodeType === 1)); }, true);
   if (self.origin !== ${JSON.stringify(origin)}) {
     let told = false;
@@ -33,7 +41,9 @@ export const watchScript = (origin: string, name: string): string => `(() => {
     clearTimeout(timer);
     const field = touched;
     touched = undefined;
-    if (field) hold('text', field, () => textOf(field));
+    if (!field) return;
+    const text = textOf(field); // The page may change it when the field is left.
+    tell('text', field, () => text);
   };
   on('input', (event, path) => {
     const field = fieldOf(path);

@@ -1,5 +1,6 @@
 // Watches what the user does in one page and says what it was done to: the page side halts at a click or an Enter, and the
-// accessibility tree is read while everything is still as the user saw it. Nothing is sent to the page and nothing is
+// accessibility tree is read while everything is still as the user saw it. Input that comes during a halt is lost, so a text,
+// which ends when the typing rests, is told without one. Nothing is sent to the page and nothing is
 // recorded here; whoever asked for the watching gets each thing as it happens.
 import type { Browser } from "./browser.js";
 import { type Description, describe, read } from "./elements.js";
@@ -35,6 +36,11 @@ export interface WatchOptions {
 /** The page stands still while it is read, so this must have an end. */
 const HALT_MS = 3000;
 
+/** Gives one of `kind`, `target` and `value` of what the page side has heard, or what `value()` gives. */
+type Ask = (expression: string, returnByValue?: boolean) => Promise<{ value?: unknown; objectId?: string }>;
+
+const WORLD = "webhand";
+
 interface Paused {
   callFrames: { callFrameId: string; location: { scriptId: string } }[];
 }
@@ -58,6 +64,8 @@ export async function outline(page: Page): Promise<void> {
 class Watcher {
   /** The page side is known by a name that no page can guess, and by its isolated world. */
   private readonly script = `webhand-${crypto.randomUUID()}.js`;
+  /** The page side calls the host by it. Only its own world has it. */
+  private readonly binding = `${this.script}:tell`;
   private readonly own = new Set<string>();
   private stopListening: () => void = () => undefined;
   private tail: Promise<unknown> = Promise.resolve();
@@ -88,17 +96,25 @@ class Watcher {
   /** Without the debugger the page side halts nothing any more. */
   stop(): void {
     this.stopListening();
-    for (const sessionId of this.page.sessions) this.browser.transport.send(sessionId, "Debugger.disable").catch(() => undefined);
+    for (const sessionId of this.page.sessions) {
+      this.browser.transport.send(sessionId, "Debugger.disable").catch(() => undefined);
+      this.browser.transport.send(sessionId, "Runtime.removeBinding", { name: this.binding }).catch(() => undefined);
+    }
   }
 
   /** The debugger comes first, or the script would not halt. */
   private async install(sessionId: string): Promise<void> {
-    const source = watchScript(this.options.origin, this.script);
+    const source = watchScript(this.options.origin, this.script, this.binding);
     const { transport } = this.browser;
     await Promise.all([
       transport.send(sessionId, "Debugger.enable"),
-      transport.send(sessionId, "Page.addScriptToEvaluateOnNewDocument", { source, worldName: "webhand", runImmediately: true }),
+      transport.send(sessionId, "Page.addScriptToEvaluateOnNewDocument", { source, worldName: WORLD, runImmediately: true }),
     ]);
+  }
+
+  /** Lets the page side of a new document call the host. Chrome adds a binding only to worlds that are there already. */
+  private async listen(sessionId: string): Promise<void> {
+    await this.browser.transport.send(sessionId, "Runtime.addBinding", { name: this.binding, executionContextName: WORLD });
   }
 
   private onEvent({ sessionId, method, params }: CdpEvent): void {
@@ -112,8 +128,10 @@ class Watcher {
         if ((params.targetInfo as { type: string }).type === "iframe") this.install(String(params.sessionId)).catch(() => undefined);
         break;
       case "Debugger.scriptParsed":
-        if (params.url === this.script && (params.executionContextAuxData as { type?: string } | undefined)?.type === "isolated")
+        if (params.url === this.script && (params.executionContextAuxData as { type?: string } | undefined)?.type === "isolated") {
           this.own.add(`${sessionId} ${params.scriptId}`);
+          this.listen(sessionId).catch(() => undefined);
+        }
         break;
       case "Debugger.paused": {
         const [frame] = (params as unknown as Paused).callFrames;
@@ -122,6 +140,10 @@ class Watcher {
         else void this.resume(sessionId); // A `debugger` of the page's own.
         break;
       }
+      case "Runtime.bindingCalled":
+        if (params.name === this.binding)
+          this.tail = this.tail.then(() => this.told(sessionId, params.executionContextId as number, Number(params.payload), mark));
+        break;
       case "Page.javascriptDialogOpening":
         if (root) this.dialog = { type: params.type as DialogState["type"], message: String(params.message ?? "") };
         break;
@@ -163,24 +185,40 @@ class Watcher {
       const timer = setTimeout(() => resolve("late"), HALT_MS);
       goOn = () => clearTimeout(timer);
     });
-    const what = await Promise.race([this.understand(sessionId, callFrameId, mark).catch(() => "late" as const), late]);
+    const ask: Ask = (expression, returnByValue = true) =>
+      this.evaluate(sessionId, "Debugger.evaluateOnCallFrame", { callFrameId, expression, returnByValue });
+    const what = await Promise.race([this.understand(sessionId, ask, mark).catch(() => "late" as const), late]);
     goOn();
     await this.resume(sessionId);
+    this.hear(what, mark);
+  }
+
+  /** Reads what the page side has told without a halt. */
+  private async told(sessionId: string, contextId: number, place: number, mark: number): Promise<void> {
+    const ask: Ask = (expression, returnByValue = true) =>
+      this.evaluate(sessionId, "Runtime.evaluate", {
+        contextId,
+        expression: `{ const { kind, target, value } = told[${place}]; ${expression} }`,
+        returnByValue,
+      });
+    this.hear(await this.understand(sessionId, ask, mark).catch(() => "late" as const), mark);
+  }
+
+  private hear(what: Heard | "late" | undefined, mark: number): void {
     if (what === "late") this.options.hear({ kind: "lost", value: "something that could not be read in time", mark });
     else if (what) this.options.hear(what);
   }
 
-  private async understand(sessionId: string, callFrameId: string, mark: number): Promise<Heard | undefined> {
-    const evaluate = async (expression: string, returnByValue = true) => {
-      const params = { callFrameId, expression, returnByValue };
-      const { result } = await this.page.send<{ result: { value?: unknown; objectId?: string } }>(sessionId, "Debugger.evaluateOnCallFrame", params);
-      return result;
-    };
-    const text = async () => String((await evaluate("value && value()")).value ?? "");
-    const kind = (await evaluate("kind")).value as HeardKind;
+  private async evaluate(sessionId: string, method: string, params: Record<string, unknown>): ReturnType<Ask> {
+    return (await this.page.send<{ result: Awaited<ReturnType<Ask>> }>(sessionId, method, params)).result;
+  }
+
+  private async understand(sessionId: string, ask: Ask, mark: number): Promise<Heard | undefined> {
+    const text = async () => String((await ask("value && value()")).value ?? "");
+    const kind = (await ask("kind")).value as HeardKind;
     if (kind === "confirmed") return this.maybe;
     if (kind === "lost" || kind === "elsewhere") return { kind, value: await text(), mark };
-    const { objectId } = await evaluate("target", false);
+    const { objectId } = await ask("target", false);
     let element: Description | undefined;
     if (objectId) {
       const { node } = await this.page.send<{ node: { backendNodeId: number } }>(sessionId, "DOM.describeNode", { objectId });

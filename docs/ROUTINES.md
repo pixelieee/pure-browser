@@ -87,7 +87,8 @@ The page tells where the user did something; Chrome's accessibility tree tells w
   Only what Chrome marks as trusted counts.
 - At a click or Enter it halts the page for the few milliseconds that webhand needs to read the tree. So the element is
   described as it was before the click, even if that click removes it or leaves the page.
-- Texts are read from the fields at that moment and held in memory until the lesson ends, to find them again in names.
+- A text is read when the typing rests, and before anything else that the user does, without a halt: the browser drops
+  keys that come during one. It is held in memory until the lesson ends, to find it again in names.
 - Double clicks, right clicks, dragging, and choosing with the arrow keys cannot be repeated by what they are; the lesson
   says so at once.
 

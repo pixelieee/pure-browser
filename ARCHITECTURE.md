@@ -113,7 +113,8 @@ waits for every image, which an agent does not need.
   text beside it and its test id or id, and finds exactly one or none by that in a later reading. It uses no position.
   Snapshots and descriptions start from the same reading of all frames (`frames.ts`).
 - `watch.ts` tells what a user does in a page. A script in an isolated world hears it before the page and halts the page
-  (`debugger`), so that the tree is read while the element is still there; `watchscript.ts` is that script. Only trusted
+  (`debugger`), so that the tree is read while the element is still there; a text is told without a halt, since Chrome drops
+  input that comes during one. `watchscript.ts` is that script. Only trusted
   events of one origin count. It works through both transports, and nothing uses it but `webhand teach`.
 - Every page has focus emulation on, so that its tab counts as visible and focused while another one is in front. Chrome
   hardly draws a hidden tab: a mouse move then waits five seconds, and input for a cross-site frame goes to the outer page.
