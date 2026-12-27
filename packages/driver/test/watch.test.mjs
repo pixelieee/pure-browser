@@ -109,9 +109,12 @@ describe("watch", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHROME)
   test("what a script of the page does is not the user's, and it cannot tell that somebody watches", async () => {
     await start(`<button onclick="document.querySelector('i').textContent = 'x'">Real</button><i></i><script>
       const hold = (kind, target, value) => { debugger; };
-      setInterval(() => { document.querySelector('button').click(); hold('click', document.querySelector('button')); }, 50);
+      const pretend = () => { document.querySelector('button').click(); hold('click', document.querySelector('button')); };
     </script>`);
+    // Not at the time of the click: Chrome drops input for a page that is halted, whoever halts it.
+    await page.evaluate("pretend()");
     await actions.click(page, { target: "button" });
+    await page.evaluate("pretend()");
     assert.deepEqual(await until(1), [["click", "button Real"]]);
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal(heard.length, 1);
