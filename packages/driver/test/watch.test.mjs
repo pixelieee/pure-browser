@@ -177,17 +177,20 @@ describe("watch", { skip: chrome ? false : "no Chrome found (set PURE_BROWSER_CH
   });
 
   test("what a script of the page does is not the user's, and it cannot tell that somebody watches", async () => {
-    await start(`<button onclick="document.querySelector('i').textContent = 'x'">Real</button><i></i><script>
+    await start(`<button id=real onclick="document.querySelector('i').textContent = 'x'">Real</button><button id=next>Next</button><i></i><script>
       const hold = (kind, target, value) => { debugger; };
-      const pretend = () => { document.querySelector('button').click(); hold('click', document.querySelector('button')); };
+      const pretend = () => { real.click(); hold('click', real); };
     </script>`);
     // Not at the time of the click: Chrome drops input for a page that is halted, whoever halts it.
     await page.evaluate("pretend()");
-    await actions.click(page, { target: "button" });
+    await actions.click(page, { target: "#real" });
     await page.evaluate("pretend()");
-    assert.deepEqual(await until(1), [["click", "button Real"]]);
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    assert.equal(heard.length, 1);
+    await actions.click(page, { target: "#next" });
+    // Things are heard in their order, so a pretended click would stand before the last one.
+    assert.deepEqual(await until(2), [
+      ["click", "button Real"],
+      ["click", "button Next"],
+    ]);
     assert.equal(
       await page.evaluate(
         "Object.keys(window).filter((key) => /pure-browser/i.test(key)).length + document.querySelectorAll('[class*=pure-browser]').length",
