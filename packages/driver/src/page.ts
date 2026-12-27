@@ -40,6 +40,8 @@ export interface OpenedRecord {
 }
 
 const BRACKET_CODE = /^\[([A-Z_]+)\]\s*/;
+/** The longest wait for the script that a dialog held. */
+const RESUME_MS = 3000;
 
 /** One tab owned by a session. Create with Page.attach. */
 export class Page {
@@ -312,6 +314,21 @@ export class Page {
   async handleDialog(accept: boolean, promptText?: string): Promise<void> {
     if (!this.dialogState) throw new WebhandError("INVALID_INPUT", "No dialog is open.");
     await this.send(this.sessionId, "Page.handleJavaScriptDialog", { accept, ...(promptText === undefined ? {} : { promptText }) });
+  }
+
+  /**
+   * Waits until the script that a dialog held has gone on and ended, or until the next dialog, RESUME_MS at most. Until
+   * then the page is as silent as one that has nothing to do. It answers no other script before.
+   */
+  async resumed(): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const limit = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, RESUME_MS);
+    });
+    // A page that the answer led away from has no answer to give, and nothing to wait for.
+    const ended = this.untilDialog(this.evaluate("0", { userGesture: false })).catch(() => undefined);
+    await Promise.race([ended, limit]);
+    clearTimeout(timer);
   }
 
   /**

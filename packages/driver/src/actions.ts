@@ -394,6 +394,7 @@ export function dialog(page: Page, args: { accept: boolean; text?: string }, opt
       dispatch: async (open, markDispatched) => {
         markDispatched();
         await page.handleDialog(args.accept, args.text);
+        await page.resumed();
         return { handled: open.type, accepted: args.accept };
       },
     },

@@ -121,6 +121,24 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
     assert.deepEqual(fixture.state.deleted, [1]);
   });
 
+  test("a write after a dialog is reported, also when the page computes for a while before it", async () => {
+    fixture.reset();
+    await actions.navigate(page, `${fixture.url}/items`);
+    await page.evaluate(`document.querySelector("main, body").innerHTML = "<button id=slow>Slow</button>";
+      document.querySelector("#slow").onclick = () => {
+        if (!confirm("Delete?")) return;
+        for (const end = Date.now() + 1000; Date.now() < end; );
+        fetch("/api/items/2", { method: "DELETE" });
+      };`);
+    await actions.click(page, { target: "#slow" });
+    const { effects } = await actions.dialog(page, { accept: true });
+    assert.deepEqual(
+      effects.writes.map(({ method, status }) => [method, status]),
+      [["DELETE", 200]],
+    );
+    assert.deepEqual(fixture.state.deleted, [2]);
+  });
+
   test("fields inside a cross-site (out-of-process) iframe can be filled and clicked", async () => {
     fixture.reset();
     await actions.navigate(page, `${fixture.url}/frames`);
