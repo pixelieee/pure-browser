@@ -169,3 +169,7 @@ and the models small; the method and its limits are in the evaluation document.
 
 Early. The driver, CLI, daemon, MCP server and extension relay work end to end in Chrome; the evaluation suite is
 growing. Not yet published to npm.
+
+## License
+
+[MIT](LICENSE).
