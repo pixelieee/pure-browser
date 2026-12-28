@@ -2,11 +2,11 @@
 
 8 tasks × 3 conditions × 2 agents, n = 30 per cell after provider failures were left out and topped up. The two pi
 ablations were paused when agents reached outside the run (EVALUATION.md, threats) and finished on 2026-12-15 under
-the runner's fence, from `../webhand-exp` (tag `exp-2026-12-14` with `packages/bench` from main, so the same
+the runner's fence, from a checkout of its own (tag `exp-2026-12-14` with `packages/bench` from main, so the same
 cli and driver); the fence stopped one episode, pi no effects lost-response #27, which had placed two orders.
 1,508 episodes in all, 68 of them ended by a provider failure.
 
-The agents used `cli`, `driver` and `protocol` as of `e204a06` (tag `exp-2026-12-14`), unchanged through `3edf1cb`, where the episodes
+The agents used `cli`, `driver` and `protocol` as of `02c8cd4` (tag `exp-2026-12-14`), unchanged through `cf30f23`, where the episodes
 were scored and reported:
 
 ```

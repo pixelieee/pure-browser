@@ -12,7 +12,7 @@ export interface ErrorSpec {
   summary: string;
 }
 
-/** Every error code webhand emits, with its defaults. */
+/** Every error code pure-browser emits, with its defaults. */
 export const ERRORS = {
   INVALID_INPUT: { outcome: "not_applied", retrySafety: "forbidden", recovery: "fix_input", summary: "The command's arguments are invalid." },
   NOT_CONNECTED: { outcome: "not_applied", retrySafety: "safe", recovery: "connect", summary: "No browser is connected." },
@@ -66,16 +66,28 @@ export const ERRORS = {
   },
   PAGE_CLOSED: { outcome: "unknown", retrySafety: "verify_first", recovery: "open_page", summary: "The page closed while the command ran." },
   TIMEOUT: { outcome: "unknown", retrySafety: "verify_first", recovery: "inspect", summary: "The command did not finish in time." },
+  NOT_ALLOWED: {
+    outcome: "not_applied",
+    retrySafety: "forbidden",
+    recovery: "none",
+    summary: "The user has not allowed this. See PURE_BROWSER_ALLOW.",
+  },
+  CANCELLED: {
+    outcome: "not_applied",
+    retrySafety: "safe",
+    recovery: "none",
+    summary: "The caller cancelled the command before any input was sent.",
+  },
   CDP_ERROR: { outcome: "not_applied", retrySafety: "verify_first", recovery: "inspect", summary: "The browser rejected a protocol command." },
   INTERNAL: {
     outcome: "unknown",
     retrySafety: "verify_first",
     recovery: "inspect",
-    summary: "A bug in webhand. Unclassified, so treated as unknown.",
+    summary: "A bug in pure-browser. Unclassified, so treated as unknown.",
   },
 } as const satisfies Record<string, ErrorSpec>;
 
-/** A webhand error code. */
+/** A pure-browser error code. */
 export type ErrorCode = keyof typeof ERRORS;
 
 /** An error as it crosses a process boundary (daemon reply, MCP result). */

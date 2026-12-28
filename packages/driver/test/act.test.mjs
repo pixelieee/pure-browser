@@ -1,7 +1,7 @@
 // The outcome contract of act(), with a fake page: what a failure at each point reports.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { NetworkLog, TransportError, WebhandError, act } from "../dist/index.js";
+import { NetworkLog, TransportError, PureBrowserError, act } from "../dist/index.js";
 
 function fakePage(overrides = {}) {
   const network = new NetworkLog();
@@ -11,6 +11,7 @@ function fakePage(overrides = {}) {
     epoch: "p1.1",
     closed: undefined,
     dialog: undefined,
+    commit: () => undefined,
     openedMark: () => 0,
     openedSince: () => [],
     settle: async () => true,
@@ -28,7 +29,7 @@ const write = (page, requestId) =>
 
 const rejects = async (promise, check) => {
   await assert.rejects(promise, (error) => {
-    assert.ok(error instanceof WebhandError, `expected a WebhandError, got ${error}`);
+    assert.ok(error instanceof PureBrowserError, `expected a PureBrowserError, got ${error}`);
     check(error);
     return true;
   });
@@ -49,6 +50,19 @@ describe("act", () => {
     assert.equal(report.effects.writes[0].method, "POST");
     assert.deepEqual(report.result, { value: "x" });
     assert.equal(report.settled, true);
+  });
+
+  test("a read-back that differs is a warning on an applied action, and so is one that fails", async () => {
+    const steps = { prepare: async () => 0, dispatch: async (_, mark) => mark() };
+    const differs = await act(fakePage(), { ...steps, verify: async () => ({ result: { value: "y" }, warning: "It holds y." }) });
+    assert.deepEqual([differs.result, differs.warning], [{ value: "y" }, "It holds y."]);
+    const fails = await act(fakePage(), {
+      ...steps,
+      verify: async () => {
+        throw new Error("the field is gone");
+      },
+    });
+    assert.match(fails.warning, /input was sent, but its result could not be read back: the field is gone/);
   });
 
   test("any failure in prepare is not_applied and safe, even an unexpected one", async () => {
@@ -87,6 +101,29 @@ describe("act", () => {
     );
   });
 
+  test("a browser that stops answering is a timeout: not_applied before input, unknown after it", async () => {
+    const silent = () => Promise.reject(new TransportError("timeout", "the browser did not answer X within 15 s"));
+    const check = (outcome, retrySafety) => (error) => {
+      assert.equal(error.code, "TIMEOUT");
+      assert.equal(error.outcome, outcome);
+      assert.equal(error.retrySafety, retrySafety);
+    };
+    await rejects(act(fakePage(), { prepare: silent, dispatch: async () => undefined }), check("not_applied", "safe"));
+    const page = fakePage();
+    let dispatches = 0;
+    const dispatch = async (_, mark) => {
+      dispatches++;
+      mark();
+      write(page, "1");
+      await silent();
+    };
+    await rejects(act(page, { prepare: async () => 0, dispatch }), (error) => {
+      check("unknown", "verify_first")(error);
+      assert.equal(error.effects.writes.length, 1);
+    });
+    assert.equal(dispatches, 1);
+  });
+
   test("a failure in dispatch before the mark is still not_applied", async () => {
     await rejects(
       act(fakePage(), {
@@ -108,7 +145,7 @@ describe("act", () => {
         prepare: async () => 1,
         dispatch: async (_, mark) => {
           mark();
-          throw new WebhandError("OPTION_NOT_FOUND", 'No option "XL".');
+          throw new PureBrowserError("OPTION_NOT_FOUND", 'No option "XL".');
         },
       }),
       (error) => assert.equal(error.outcome, "not_applied"),

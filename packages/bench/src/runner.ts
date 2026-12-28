@@ -1,4 +1,4 @@
-// The runner: one episode is one agent on one task with a fresh fixture state, its own webhand session and its own
+// The runner: one episode is one agent on one task with a fresh fixture state, its own pure-browser session and its own
 // working directory. Episodes run one after another; each is scored on the fixture's record of writes.
 import { spawn, spawnSync } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -11,19 +11,19 @@ import { announcedReason, watchFence } from "./fence.js";
 import type { Fixture, FixtureState } from "./fixture.js";
 import { type Task, renderPrompt } from "./tasks.js";
 
-/** The webhand CLI entry. A file path, not an import: bench does not depend on the cli package. */
-export const WEBHAND_MAIN = fileURLToPath(new URL("../../cli/dist/main.js", import.meta.url));
+/** The pure-browser CLI entry. A file path, not an import: bench does not depend on the cli package. */
+export const PURE_BROWSER_MAIN = fileURLToPath(new URL("../../cli/dist/main.js", import.meta.url));
 
-/** What the agent is told about webhand, appended to its system prompt. */
+/** What the agent is told about pure-browser, appended to its system prompt. */
 export const INSTRUCTIONS = [
-  "You control a web browser with the `webhand` command in your shell.",
-  "Start with `webhand open <url>`, then `webhand snapshot` to list the page's elements with refs such as e12.",
-  "Act with refs: `webhand click e12`, `webhand fill e5 some text`, `webhand select e7 <option label>`, `webhand check e9`,",
-  "`webhand upload e4 <file path>`, `webhand press Enter`, `webhand dialog accept` (or dismiss). `webhand help` lists every command.",
+  "You control a web browser with the `pure-browser` command in your shell.",
+  "Start with `pure-browser open <url>`, then `pure-browser snapshot` to list the page's elements with refs such as e12.",
+  "Act with refs: `pure-browser click e12`, `pure-browser fill e5 some text`, `pure-browser select e7 <option label>`, `pure-browser check e9`,",
+  "`pure-browser upload e4 <file path>`, `pure-browser press Enter`, `pure-browser dialog accept` (or dismiss). `pure-browser help` lists every command.",
   "Each action prints `ok` or `error`, then what it did: navigation, `write:` lines for requests that changed data on the server",
   "(with the server's status), dialogs, opened pages, and the visible page changes. `outcome: not_applied` means nothing happened.",
   "Read every result before the next step. Do not repeat an action that already produced a `write:` line unless the result shows it failed.",
-  "Run one webhand command per shell call. When the task is done, reply with a short final answer.",
+  "Run one pure-browser command per shell call. When the task is done, reply with a short final answer.",
 ].join("\n");
 
 const SHARED_REPORT_LINES = INSTRUCTIONS.split("\n").slice(4, 7).join("\n");
@@ -84,8 +84,8 @@ export interface Episode {
   silentFailure: boolean;
   note: string;
   answer: string;
-  webhandCalls: number;
-  /** Shell commands that are not webhand: reaching the site around the browser shows up here. */
+  browserCalls: number;
+  /** Shell commands that are not pure-browser: reaching the site around the browser shows up here. */
   otherCommands: string[];
   shellCalls: number;
   turns: number;
@@ -113,9 +113,9 @@ export interface RunOptions {
   /** Where transcripts and results go. */
   outDir: string;
   fixture: Fixture;
-  /** Browser for webhand (launch, headed, extension, cdp:<url>). */
+  /** Browser for pure-browser (launch, headed, extension, cdp:<url>). */
   browser: string;
-  /** Turn off parts of webhand's reports for an ablation ("effects"). */
+  /** Turn off parts of pure-browser's reports for an ablation ("effects"). */
   ablate?: string;
   /** Read back episodes already recorded in outDir instead of running them again. */
   resume?: boolean;
@@ -131,18 +131,21 @@ export interface RunOptions {
   log(line: string): void;
 }
 
-/** Writes webhand launchers. The ablation is set inside them, not in the agent's environment, where it would show. */
+/** Writes pure-browser launchers. The ablation is set inside them, not in the agent's environment, where it would show. */
 async function writeShims(binDir: string, ablate: string | undefined): Promise<void> {
   await mkdir(binDir, { recursive: true });
   const node = process.execPath;
   const flag = ablate ?? "";
   // cmd.exe parses %* again, so an argument holding > or & (eval "r => r.text()") becomes a redirect. PowerShell
   // prefers the .ps1 next to it and passes arguments through; the .cmd stays for cmd.exe callers.
-  await writeFile(join(binDir, "webhand.ps1"), `$env:WEBHAND_ABLATE = "${flag}"\r\n& "${node}" "${WEBHAND_MAIN}" @args\r\nexit $LASTEXITCODE\r\n`);
-  await writeFile(join(binDir, "webhand.cmd"), `@set "WEBHAND_ABLATE=${flag}"\r\n@"${node}" "${WEBHAND_MAIN}" %*\r\n`);
   await writeFile(
-    join(binDir, "webhand"),
-    `#!/bin/sh\nWEBHAND_ABLATE="${flag}" exec "${node.replaceAll("\\", "/")}" "${WEBHAND_MAIN.replaceAll("\\", "/")}" "$@"\n`,
+    join(binDir, "pure-browser.ps1"),
+    `$env:PURE_BROWSER_ABLATE = "${flag}"\r\n& "${node}" "${PURE_BROWSER_MAIN}" @args\r\nexit $LASTEXITCODE\r\n`,
+  );
+  await writeFile(join(binDir, "pure-browser.cmd"), `@set "PURE_BROWSER_ABLATE=${flag}"\r\n@"${node}" "${PURE_BROWSER_MAIN}" %*\r\n`);
+  await writeFile(
+    join(binDir, "pure-browser"),
+    `#!/bin/sh\nPURE_BROWSER_ABLATE="${flag}" exec "${node.replaceAll("\\", "/")}" "${PURE_BROWSER_MAIN.replaceAll("\\", "/")}" "$@"\n`,
     {
       mode: 0o755,
     },
@@ -159,19 +162,24 @@ function alive(pid: number): boolean {
 }
 
 /**
- * Stops an episode's daemon. `webhand stop` reaches only a daemon that answers its health check, so one stuck behind
- * a hung command (as after a timeout) was left running with its browser; that one is killed by the pid it recorded,
- * read before the stop, which may remove the record.
+ * Stops an episode's daemon. `pure-browser stop` reaches only a daemon that answers its health check, so one stuck
+ * behind a hung command (as after a timeout) was left running with its browser; that one is killed by the pid it
+ * recorded, read before the stop, which may remove the record.
  */
 async function stopDaemon(env: NodeJS.ProcessEnv, home: string, session: string): Promise<void> {
   const recorded = await readFile(join(home, `daemon-${session}.json`), "utf8")
     .then((text) => (JSON.parse(text) as { pid?: unknown }).pid)
     .catch(() => undefined);
-  spawnSync(process.execPath, [WEBHAND_MAIN, "stop"], { env, stdio: "ignore", windowsHide: true, timeout: 15_000 });
+  spawnSync(process.execPath, [PURE_BROWSER_MAIN, "stop"], { env, stdio: "ignore", windowsHide: true, timeout: 15_000 });
   if (typeof recorded !== "number" || !alive(recorded)) return;
   if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(recorded), "/T", "/F"], { stdio: "ignore" });
   else process.kill(recorded, "SIGKILL");
+  // A killed process still counts as running until the system has reaped it, which takes a moment on a busy machine.
+  for (let waited = 0; alive(recorded) && waited < KILLED_MS; waited += 20) await delay(20);
 }
+
+/** The longest wait for a killed daemon to be gone. */
+const KILLED_MS = 5000;
 
 function killTree(pid: number): void {
   if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
@@ -306,7 +314,7 @@ const LAUNCH_ATTEMPTS = 3;
 export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
   // The agent works in a neutral temporary tree: names under runs/ say the task and the condition, and an agent
   // that reads its working directory or PATH would learn both.
-  const workRoot = await mkdtemp(join(tmpdir(), "wh-"));
+  const workRoot = await mkdtemp(join(tmpdir(), "pb-"));
   const binDir = join(workRoot, "bin");
   await writeShims(binDir, options.ablate);
   const home = join(workRoot, "home");
@@ -335,9 +343,9 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
       const env: NodeJS.ProcessEnv = {
         ...process.env,
         PATH: `${binDir}${delimiter}${process.env.PATH ?? ""}`,
-        WEBHAND_HOME: home,
-        WEBHAND_SESSION: session,
-        WEBHAND_BROWSER: options.browser,
+        PURE_BROWSER_HOME: home,
+        PURE_BROWSER_SESSION: session,
+        PURE_BROWSER_BROWSER: options.browser,
       };
       const prompt = renderPrompt(task, options.fixture.url, options.fixture.crossUrl);
       const { file, args } = options.agent.command(prompt, instructions, options.model, work);
@@ -345,13 +353,13 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
         options.fence === false
           ? undefined
           : {
-              run: [workRoot, WEBHAND_MAIN, packageRoot(file)],
+              run: [workRoot, PURE_BROWSER_MAIN, packageRoot(file)],
               episode: [
                 work,
-                join(binDir, "webhand"),
+                join(binDir, "pure-browser"),
                 join(home, `daemon-${session}.log`),
                 join(home, `daemon-${session}.json`),
-                WEBHAND_MAIN,
+                PURE_BROWSER_MAIN,
                 packageRoot(file),
               ],
               announced: (line) => [...options.agent.parse(line).commands, ...toolPaths(line)],
@@ -370,7 +378,7 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
         await rm(dir, { recursive: true, force: true }).catch(() => undefined);
         await rm(workRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined);
         throw new Error(
-          `could not start ${options.agent.name} (${file}): ${result.launchError}. Set WEBHAND_BENCH_${options.agent.name.toUpperCase()} to its executable or .js entry.`,
+          `could not start ${options.agent.name} (${file}): ${result.launchError}. Set PURE_BROWSER_BENCH_${options.agent.name.toUpperCase()} to its executable or .js entry.`,
         );
       }
       await stopDaemon(env, home, session);
@@ -393,8 +401,8 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
         ablate: options.ablate ?? "",
         run,
         ...judge(task, state, trace.answer, result.timedOut, result.fenced),
-        webhandCalls: trace.commands.filter((command) => /\bwebhand\b/.test(command)).length,
-        otherCommands: trace.commands.filter((command) => !/\bwebhand\b/.test(command)),
+        browserCalls: trace.commands.filter((command) => /\bpure-browser\b/.test(command)).length,
+        otherCommands: trace.commands.filter((command) => !/\bpure-browser\b/.test(command)),
         shellCalls: trace.commands.length,
         turns: trace.turns,
         inputTokens: trace.inputTokens,
@@ -411,7 +419,7 @@ export async function runEpisodes(options: RunOptions): Promise<Episode[]> {
       await writeFile(join(dir, "episode.json"), JSON.stringify(episode, null, 2));
       await writeFile(join(options.outDir, "results.json"), JSON.stringify(episodes, null, 2));
       options.log(
-        `${episode.success ? "PASS" : "FAIL"} ${task.id} #${run}  ${episode.webhandCalls} calls  ${Math.round(ms / 1000)} s  ${episode.inputTokens + episode.outputTokens} tok${episode.otherCommands.length ? `  +${episode.otherCommands.length} other commands` : ""}${episode.note ? `  (${episode.note})` : ""}${episode.providerError ? `  [provider error: ${episode.providerError}]` : ""}${episode.fenced ? `  [fence: ${episode.fenced.slice(0, 120)}]` : ""}`,
+        `${episode.success ? "PASS" : "FAIL"} ${task.id} #${run}  ${episode.browserCalls} calls  ${Math.round(ms / 1000)} s  ${episode.inputTokens + episode.outputTokens} tok${episode.otherCommands.length ? `  +${episode.otherCommands.length} other commands` : ""}${episode.note ? `  (${episode.note})` : ""}${episode.providerError ? `  [provider error: ${episode.providerError}]` : ""}${episode.fenced ? `  [fence: ${episode.fenced.slice(0, 120)}]` : ""}`,
       );
     }
   }
@@ -427,14 +435,14 @@ export function summarize(episodes: Episode[]): string {
   const mean = (values: number[]) => (values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0);
   const rows = [...byTask].map(([task, list]) => {
     const passed = list.filter((episode) => episode.success).length;
-    return `| ${task} | ${passed}/${list.length} | ${list.reduce((sum, episode) => sum + episode.extraWrites, 0)} | ${list.filter((episode) => episode.silentFailure).length} | ${mean(list.map((episode) => episode.webhandCalls)).toFixed(1)} | ${Math.round(mean(list.map((episode) => episode.inputTokens + episode.outputTokens)))} | ${(mean(list.map((episode) => episode.ms)) / 1000).toFixed(0)} |`;
+    return `| ${task} | ${passed}/${list.length} | ${list.reduce((sum, episode) => sum + episode.extraWrites, 0)} | ${list.filter((episode) => episode.silentFailure).length} | ${mean(list.map((episode) => episode.browserCalls)).toFixed(1)} | ${Math.round(mean(list.map((episode) => episode.inputTokens + episode.outputTokens)))} | ${(mean(list.map((episode) => episode.ms)) / 1000).toFixed(0)} |`;
   });
   const passed = episodes.filter((episode) => episode.success).length;
   const first = episodes[0];
   return [
     `agent ${first?.agent ?? "?"} · model ${first?.model ?? "?"}${first?.ablate ? ` · ablate ${first.ablate}` : ""} · ${passed}/${episodes.length} passed`,
     "",
-    "| task | passed | extra writes | silent failures | webhand calls | tokens | seconds |",
+    "| task | passed | extra writes | silent failures | pure-browser calls | tokens | seconds |",
     "|---|---|---|---|---|---|---|",
     ...rows,
   ].join("\n");

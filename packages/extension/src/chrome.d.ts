@@ -3,6 +3,7 @@
 declare namespace chrome {
   export namespace runtime {
     function getManifest(): { version: string };
+    function getURL(path: string): string;
     const lastError: { message?: string } | undefined;
   }
   export namespace tabs {

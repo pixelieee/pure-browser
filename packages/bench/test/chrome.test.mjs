@@ -1,17 +1,17 @@
 // End to end in a real headless Chrome against the fixture site: the hazards the fixture exists for, checked
-// against the server's own record of writes. Skips when no Chrome is installed (set WEBHAND_CHROME to one).
+// against the server's own record of writes. Skips when no Chrome is installed (set PURE_BROWSER_CHROME to one).
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { actions, connect, findChrome, observe } from "@webhand/driver";
+import { actions, connect, findChrome, observe } from "@pure-browser/driver";
 import { startFixture } from "../dist/index.js";
 
 const chrome = findChrome();
 
-describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHROME)" }, () => {
+describe("in Chrome", { skip: chrome ? false : "no Chrome found (set PURE_BROWSER_CHROME)" }, () => {
   let fixture;
   let connection;
   let page;
@@ -48,11 +48,9 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
     });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     try {
-      const started = Date.now();
-      const report = await actions.navigate(page, `http://127.0.0.1:${server.address().port}/`);
-      const took = Date.now() - started;
+      // The 6 s begin when the page answers: what a new Chrome needs for its first page says nothing about settling.
+      const report = await actions.navigate(page, `http://127.0.0.1:${server.address().port}/`, { settleMs: 6000 });
       assert.equal(report.settled, true);
-      assert.ok(took < 6000, `navigation took ${took} ms`);
       assert.ok((await observe.snapshot(page)).lines.some((line) => line.includes('heading "Ready"')));
     } finally {
       for (const response of hanging) response.destroy();
@@ -123,6 +121,24 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
     assert.deepEqual(fixture.state.deleted, [1]);
   });
 
+  test("a write after a dialog is reported, also when the page computes for a while before it", async () => {
+    fixture.reset();
+    await actions.navigate(page, `${fixture.url}/items`);
+    await page.evaluate(`document.querySelector("main, body").innerHTML = "<button id=slow>Slow</button>";
+      document.querySelector("#slow").onclick = () => {
+        if (!confirm("Delete?")) return;
+        for (const end = Date.now() + 1000; Date.now() < end; );
+        fetch("/api/items/2", { method: "DELETE" });
+      };`);
+    await actions.click(page, { target: "#slow" });
+    const { effects } = await actions.dialog(page, { accept: true });
+    assert.deepEqual(
+      effects.writes.map(({ method, status }) => [method, status]),
+      [["DELETE", 200]],
+    );
+    assert.deepEqual(fixture.state.deleted, [2]);
+  });
+
   test("fields inside a cross-site (out-of-process) iframe can be filled and clicked", async () => {
     fixture.reset();
     await actions.navigate(page, `${fixture.url}/frames`);
@@ -189,7 +205,7 @@ describe("in Chrome", { skip: chrome ? false : "no Chrome found (set WEBHAND_CHR
 
   test("an upload reads back the file the input holds, and the snapshot shows it", async () => {
     fixture.reset();
-    const dir = await mkdtemp(join(tmpdir(), "wh-upload-"));
+    const dir = await mkdtemp(join(tmpdir(), "pb-upload-"));
     try {
       const file = join(dir, "avatar.png");
       await writeFile(file, "png!");

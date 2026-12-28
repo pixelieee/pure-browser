@@ -1,13 +1,24 @@
 // Actions: everything that can change a page. Each one is a prepare/dispatch pair run through act(), so each returns
-// an ActionReport with observed effects or throws a WebhandError with an honest outcome.
+// an ActionReport with observed effects or throws a PureBrowserError with an honest outcome.
 import { existsSync } from "node:fs";
 import { basename, resolve as resolvePath } from "node:path";
-import type { ActionReport } from "@webhand/protocol";
+import { setTimeout as delay } from "node:timers/promises";
+import type { ActionReport } from "@pure-browser/protocol";
 import { type ActOptions, act } from "./act.js";
-import { WebhandError } from "./errors.js";
+import { PureBrowserError } from "./errors.js";
 import { clickEvents, keyEvents, parseChord } from "./input.js";
 import type { ElementHandle, Page } from "./page.js";
-import { EDIT_INFO, FOCUS_SELECT_ALL, HIT_POINT, READ_VALUE, SELECT_OPTION, SET_NATIVE_VALUE, SETTER_TYPES } from "./pagescripts.js";
+import {
+  ACTIVE_INFO,
+  EDIT_INFO,
+  FOCUS,
+  FOCUS_SELECT_ALL,
+  HIT_POINT,
+  READ_VALUE,
+  SELECT_OPTION,
+  SET_NATIVE_VALUE,
+  SETTER_TYPES,
+} from "./pagescripts.js";
 
 /** An element argument: a ref from a snapshot or a CSS selector, optionally pinned to the snapshot's epoch. */
 export interface TargetArgs {
@@ -19,7 +30,7 @@ export interface TargetArgs {
 /** Turns "example.com" into "https://example.com/"; rejects what is not a URL. */
 export function normalizeUrl(input: string): string {
   const text = input.trim();
-  if (!text) throw new WebhandError("INVALID_INPUT", "The URL is empty.");
+  if (!text) throw new PureBrowserError("INVALID_INPUT", "The URL is empty.");
   const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(text)
     ? text
     : /^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?(\/|$)/i.test(text)
@@ -28,7 +39,7 @@ export function normalizeUrl(input: string): string {
   try {
     return new URL(withScheme).href;
   } catch {
-    throw new WebhandError("INVALID_INPUT", `"${input}" is not a URL.`);
+    throw new PureBrowserError("INVALID_INPUT", `"${input}" is not a URL.`);
   }
 }
 
@@ -59,7 +70,7 @@ export function history(page: Page, direction: "back" | "forward" | "reload", op
           "Page.getNavigationHistory",
         );
         const entry = entries[currentIndex + (direction === "back" ? -1 : 1)];
-        if (!entry) throw new WebhandError("INVALID_INPUT", `There is no page to go ${direction} to.`);
+        if (!entry) throw new PureBrowserError("INVALID_INPUT", `There is no page to go ${direction} to.`);
         return entry.id;
       },
       dispatch: async (entryId, markDispatched) => {
@@ -76,9 +87,15 @@ export function history(page: Page, direction: "back" | "forward" | "reload", op
 async function clickPoint(page: Page, element: ElementHandle): Promise<{ x: number; y: number }> {
   const inSelect = await page.callOn<boolean>(element, "function () { return this.tagName === 'OPTION' && !!this.closest('select'); }");
   if (inSelect)
-    throw new WebhandError(
+    throw new PureBrowserError(
       "TARGET_NOT_INTERACTABLE",
       "This is an option of a native <select>; use `select <select-ref> <value>` instead of clicking it.",
+    );
+  // Chrome would give the input to the outer page, and the report would say ok (see Page.attach).
+  if (element.sessionId !== page.sessionId && (await page.evaluate("document.visibilityState", { userGesture: false })) === "hidden")
+    throw new PureBrowserError(
+      "TARGET_NOT_INTERACTABLE",
+      "The element is in a cross-site frame of a hidden tab, which mouse input does not reach. Bring the tab to the front.",
     );
   await page.scrollIntoView(element);
   const point = await page.callOn<{ x: number; y: number }>(element, HIT_POINT);
@@ -91,6 +108,25 @@ async function dispatchMouse(page: Page, events: Record<string, unknown>[]): Pro
     if (page.dialog) return; // The rest would be delivered after the dialog closes, out of context.
     await page.sendInput("Input.dispatchMouseEvent", event);
   }
+}
+
+/** How long a click waits for the page to have seen the mouse arrive: three frames of a page that is drawn. */
+const MOVE_MS = 50;
+
+/**
+ * Moves the mouse to a point and clicks. Chrome holds a mouse move until the page draws its next frame, which in a tab
+ * that is not in front can take a second, but delivers it at the latest together with the press, in order. So the press
+ * need not wait longer than MOVE_MS.
+ */
+async function clickAt(page: Page, [move, ...rest]: Record<string, unknown>[], markDispatched: () => void): Promise<void> {
+  if (move) {
+    const moved = page.sendInput("Input.dispatchMouseEvent", move);
+    moved.catch(() => undefined); // A failure after the wait shows in the press too.
+    const waited = new AbortController();
+    await Promise.race([moved, delay(MOVE_MS, undefined, { signal: waited.signal }).catch(() => undefined)]).finally(() => waited.abort());
+  }
+  markDispatched();
+  await dispatchMouse(page, rest);
 }
 
 async function dispatchKeys(page: Page, keys: string): Promise<void> {
@@ -124,10 +160,7 @@ export function click(page: Page, args: ClickArgs, options: ActOptions = {}): Pr
       },
       dispatch: async ({ point, modifiers }, markDispatched) => {
         const events = clickEvents(point.x, point.y, { button: args.button ?? "left", clickCount: args.clickCount ?? 1, modifiers });
-        const [move, ...rest] = events;
-        if (move) await page.sendInput("Input.dispatchMouseEvent", move);
-        markDispatched();
-        await dispatchMouse(page, rest);
+        await clickAt(page, events, markDispatched);
       },
     },
     options,
@@ -162,7 +195,7 @@ export interface FillResult {
   value: string;
   /** True when the field is password-like and the value is masked. */
   masked: boolean;
-  /** False when the page changed the text (input masks, max length, a framework rejecting it). */
+  /** False when the field holds something else (input masks, max length, a framework rejecting it). The report then warns. */
   matches: boolean;
 }
 
@@ -174,11 +207,11 @@ export function fill(page: Page, args: TargetArgs & { text: string }, options: A
       prepare: async () => {
         const element = await page.resolve(args.target, args.epoch);
         const info = await page.callOn<EditInfo>(element, EDIT_INFO);
-        if (info.kind === "select") throw new WebhandError("TARGET_NOT_EDITABLE", "The element is a <select>; use `select` to choose an option.");
+        if (info.kind === "select") throw new PureBrowserError("TARGET_NOT_EDITABLE", "The element is a <select>; use `select` to choose an option.");
         if (info.kind === "none")
-          throw new WebhandError("TARGET_NOT_EDITABLE", "The element is not a text field. Fill an input, textarea or contenteditable element.");
+          throw new PureBrowserError("TARGET_NOT_EDITABLE", "The element is not a text field. Fill an input, textarea or contenteditable element.");
         if (info.disabled || info.readOnly)
-          throw new WebhandError("TARGET_NOT_INTERACTABLE", `The field is ${info.disabled ? "disabled" : "read-only"}.`);
+          throw new PureBrowserError("TARGET_NOT_INTERACTABLE", `The field is ${info.disabled ? "disabled" : "read-only"}.`);
         await page.scrollIntoView(element);
         return { element, info };
       },
@@ -188,28 +221,57 @@ export function fill(page: Page, args: TargetArgs & { text: string }, options: A
           await page.untilDialog(page.callOn(element, SET_NATIVE_VALUE, [args.text]));
         } else {
           const focused = await page.callOn<boolean>(element, FOCUS_SELECT_ALL);
-          if (!focused) throw new WebhandError("TARGET_NOT_INTERACTABLE", "The field did not take focus.");
+          if (!focused) throw new PureBrowserError("TARGET_NOT_INTERACTABLE", "The field did not take focus.");
           markDispatched();
           if (args.text === "") await dispatchKeys(page, "Delete");
           else await page.sendInput("Input.insertText", { text: args.text });
         }
-        if (page.dialog) return undefined; // The field cannot be read while a dialog blocks the page.
-        const read = await page.callOn<{ value: string; masked: boolean }>(element, READ_VALUE);
-        const expected = info.kind === "contenteditable" ? args.text.trim() : args.text;
-        const actual = info.kind === "contenteditable" ? read.value.trim() : read.value;
-        const result: FillResult = {
-          value: read.value,
-          masked: read.masked,
-          matches: read.masked ? read.value.length === args.text.length : actual === expected,
-        };
-        return result;
+        return undefined;
+      },
+      // Read once the page has settled: a page may rewrite the text after the input event, not only during it.
+      verify: async ({ element }) => {
+        const result = await page.callOn<FillResult>(element, READ_VALUE, [args.text]);
+        if (result.matches) return { result };
+        const holds = result.masked ? "something else (masked)" : result.value === "" ? "nothing" : JSON.stringify(result.value.slice(0, 200));
+        return { result, warning: `The field does not hold the text you gave: it holds ${holds}.` };
       },
     },
     options,
   );
 }
 
-/** Types text at the focus (or into a target after focusing it) without clearing what is there. */
+const describeElement = (element: unknown) => (element ? JSON.stringify(element) : "nothing");
+
+/** Focuses an element and makes sure it got the focus: keys go wherever the focus is, not to the element asked for. */
+async function focus(page: Page, element: ElementHandle): Promise<void> {
+  const { held, active } = await page.callOn<{ held: boolean; active: unknown }>(element, FOCUS);
+  if (held) return;
+  throw new PureBrowserError("TARGET_NOT_INTERACTABLE", `The element did not take the focus; it is on ${describeElement(active)}. No key was sent.`);
+}
+
+/**
+ * Makes sure that text typed now lands in a text field. Asks the target's own document when there is a target: a
+ * cross-origin frame shows its parent only that the frame has the focus.
+ */
+async function requireTextFocus(page: Page, target: ElementHandle | undefined): Promise<void> {
+  const from = target ?? (await page.focused());
+  const active = from && (await page.callOn<{ info: EditInfo; element: unknown } | null>(from, ACTIVE_INFO));
+  const info = active?.info;
+  const typable = info && info.kind !== "none" && info.kind !== "select" && !(info.kind === "input" && SETTER_TYPES.includes(info.type));
+  if (typable && !info.disabled && !info.readOnly) return;
+  const where = describeElement(active?.element);
+  throw new PureBrowserError(
+    "TARGET_NOT_EDITABLE",
+    typable
+      ? `The focus is on a ${info.readOnly ? "read-only" : "disabled"} field: ${where}. Nothing was typed.`
+      : `The focus is not on a text field but on ${where}. Nothing was typed. Click the field first, name it as the target, or use \`fill\`.`,
+  );
+}
+
+/**
+ * Types text at the focus (or into a target after focusing it) without clearing what is there. Refuses when the
+ * target does not take the focus, or when the focus is not on a text field.
+ */
 export function type(page: Page, args: Partial<TargetArgs> & { text: string }, options: ActOptions = {}): Promise<ActionReport> {
   return act(
     page,
@@ -221,7 +283,8 @@ export function type(page: Page, args: Partial<TargetArgs> & { text: string }, o
         return element;
       },
       dispatch: async (element, markDispatched) => {
-        if (element) await page.callOn(element, "function () { this.focus({ preventScroll: true }); }");
+        if (element) await focus(page, element);
+        await requireTextFocus(page, element);
         markDispatched();
         await page.sendInput("Input.insertText", { text: args.text });
       },
@@ -230,7 +293,7 @@ export function type(page: Page, args: Partial<TargetArgs> & { text: string }, o
   );
 }
 
-/** Presses key chords in order, such as "Enter" or "Control+a Backspace". Focuses a target first when given. */
+/** Presses key chords in order, such as "Enter" or "Control+a Backspace". Focuses a target first when given; refuses when it does not take the focus. */
 export function press(page: Page, args: Partial<TargetArgs> & { keys: string }, options: ActOptions = {}): Promise<ActionReport> {
   return act(
     page,
@@ -240,7 +303,7 @@ export function press(page: Page, args: Partial<TargetArgs> & { keys: string }, 
         return args.target ? page.resolve(args.target, args.epoch) : undefined;
       },
       dispatch: async (element, markDispatched) => {
-        if (element) await page.callOn(element, "function () { this.focus({ preventScroll: true }); }");
+        if (element) await focus(page, element);
         markDispatched();
         await dispatchKeys(page, args.keys);
       },
@@ -258,11 +321,11 @@ export function select(page: Page, args: TargetArgs & { value: string }, options
         const element = await page.resolve(args.target, args.epoch);
         const info = await page.callOn<EditInfo>(element, EDIT_INFO);
         if (info.kind !== "select")
-          throw new WebhandError(
+          throw new PureBrowserError(
             "TARGET_NOT_EDITABLE",
             "The element is not a native <select>. For a custom dropdown, click it and then click the option.",
           );
-        if (info.disabled) throw new WebhandError("TARGET_NOT_INTERACTABLE", "The <select> is disabled.");
+        if (info.disabled) throw new PureBrowserError("TARGET_NOT_INTERACTABLE", "The <select> is disabled.");
         return element;
       },
       dispatch: async (element, markDispatched) => {
@@ -289,18 +352,18 @@ export function check(page: Page, args: TargetArgs & { checked: boolean }, optio
       prepare: async () => {
         const element = await page.resolve(args.target, args.epoch);
         const state = await page.callOn<boolean | null>(element, READ_CHECKED);
-        if (state === null) throw new WebhandError("TARGET_NOT_EDITABLE", "The element is not a checkbox, radio or switch.");
+        if (state === null) throw new PureBrowserError("TARGET_NOT_EDITABLE", "The element is not a checkbox, radio or switch.");
         if (state === args.checked) return { element, point: undefined };
         return { element, point: await clickPoint(page, element) };
       },
-      dispatch: async ({ element, point }, markDispatched) => {
-        if (point) {
-          markDispatched();
-          await dispatchMouse(page, clickEvents(point.x, point.y));
-        }
-        if (page.dialog) return { checked: null, changed: point !== undefined };
-        const now = await page.callOn<boolean | null>(element, READ_CHECKED);
-        return { checked: now, changed: point !== undefined };
+      dispatch: async ({ point }, markDispatched) => {
+        if (point) await clickAt(page, clickEvents(point.x, point.y), markDispatched);
+        return { checked: null, changed: point !== undefined };
+      },
+      verify: async ({ element, point }) => {
+        const checked = await page.callOn<boolean | null>(element, READ_CHECKED);
+        const result = { checked, changed: point !== undefined };
+        return checked === args.checked ? { result } : { result, warning: `The element is ${checked ? "still checked" : "not checked"}.` };
       },
     },
     options,
@@ -327,13 +390,13 @@ export function upload(page: Page, args: TargetArgs & { files: string[] }, optio
       prepare: async () => {
         const files = args.files.map((file) => resolvePath(file));
         const missing = files.filter((file) => !existsSync(file));
-        if (missing.length) throw new WebhandError("INVALID_INPUT", `File not found: ${missing.join(", ")}.`);
+        if (missing.length) throw new PureBrowserError("INVALID_INPUT", `File not found: ${missing.join(", ")}.`);
         const element = await page.resolve(args.target, args.epoch);
         const isFile = await page.callOn<boolean>(
           element,
           "function () { return String(this.tagName).toLowerCase() === 'input' && this.type === 'file'; }",
         );
-        if (!isFile) throw new WebhandError("TARGET_NOT_EDITABLE", "The element is not an <input type=file>.");
+        if (!isFile) throw new PureBrowserError("TARGET_NOT_EDITABLE", "The element is not an <input type=file>.");
         return { element, files };
       },
       dispatch: async ({ element, files }, markDispatched) => {
@@ -347,6 +410,15 @@ export function upload(page: Page, args: TargetArgs & { files: string[] }, optio
           matches: held.length === names.length && held.every((file, index) => file.name === names[index]),
         };
         return result;
+      },
+      // Compared as it was right after the files were set: many pages empty the input once they have taken them.
+      verify: async (_, result) => {
+        const held = result as UploadResult | undefined;
+        if (!held || held.matches) return { result };
+        return {
+          result,
+          warning: `The input does not hold the files you gave: it holds ${held.files.map((file) => file.name).join(", ") || "none"}.`,
+        };
       },
     },
     options,
@@ -388,12 +460,13 @@ export function dialog(page: Page, args: { accept: boolean; text?: string }, opt
     page,
     {
       prepare: async () => {
-        if (!page.dialog) throw new WebhandError("INVALID_INPUT", "No dialog is open.");
+        if (!page.dialog) throw new PureBrowserError("INVALID_INPUT", "No dialog is open.");
         return page.dialog;
       },
       dispatch: async (open, markDispatched) => {
         markDispatched();
         await page.handleDialog(args.accept, args.text);
+        await page.resumed();
         return { handled: open.type, accepted: args.accept };
       },
     },

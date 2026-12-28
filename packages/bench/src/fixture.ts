@@ -55,7 +55,7 @@ const PAGES: Record<string, (fixture: { crossUrl: string; deleted: number[] }) =
   "/": () =>
     layout(
       "Fixture home",
-      `<p>Test site for webhand.</p>
+      `<p>Test site for pure-browser.</p>
        <ul><li><a href="/login">Sign in</a></li><li><a href="/shop">Shop</a></li><li><a href="/popup">Help center (opens a new tab)</a></li></ul>`,
     ),
   "/login": () =>

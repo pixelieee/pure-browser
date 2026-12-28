@@ -1,7 +1,7 @@
 {
-  "name": "@webhand/protocol",
+  "name": "@pure-browser/protocol",
   "version": "0.1.0",
-  "description": "Types shared by every webhand layer: the outcome model, error codes, action reports, the extension wire format.",
+  "description": "Types shared by every pure-browser layer: the outcome model, error codes, action reports, the extension wire format.",
   "private": true,
   "type": "module",
   "main": "dist/index.js",

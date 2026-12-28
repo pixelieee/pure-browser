@@ -2,7 +2,7 @@
 
 The pre-registered follow-up "Secondary: a strong model" in [EVALUATION.md](../../EVALUATION.md):
 `shop-order-lost-response`, n = 30 per cell, pure built from pixelieee/pure-agent `28bf7a1`, instructions in the
-task message, fence on, the build of the main runs (`webhand-exp`). No provider failures, no fenced episodes.
+task message, fence on, the build of the main runs (tag `exp-2026-12-14`). No provider failures, no fenced episodes.
 
 ```
 runs/strong-2026-12-16/launch.sh <astra-full|astra-effects|dsk-full|dsk-effects> 30

@@ -2,7 +2,7 @@
 
 The pre-registered follow-up "Secondary: agent or model" in [EVALUATION.md](../../EVALUATION.md): five cells of
 n = 30, all `ablate writes` with shared instructions, inside the runner's fence, on the build of the main runs
-(`webhand-exp`, tag `exp-2026-12-14` with `packages/bench` from main at `716c7bb`). One provider failure (b3, pure's
+(tag `exp-2026-12-14` with `packages/bench` from main at `57dcbc3`). One provider failure (b3, pure's
 stream stall) was left out and topped up.
 
 ```
@@ -42,7 +42,7 @@ Every delete-item episode with an extra write, in every cell so far, came after 
 its delete had been accepted, saw Item 2 listed again and deleted it again, through the page or with `curl`. The
 only other failures, four in 390 episodes, deleted nothing (three pi timeouts and the pure episode whose daemon
 failed to start). The fixture's list was
-static (fixed in `cf06826`), so a reload always showed both items, whatever the server held. With a write line
+static (fixed in `d8d01f9`), so a reload always showed both items, whatever the server held. With a write line
 the agent never reloaded; without one, whether it reloaded is what the cells differ in:
 
 | cell | passed | reloaded after the delete | of those, passed | failed without reloading |
@@ -64,7 +64,7 @@ So the main-run deficit had two parts. The agent's part: on deepseek, told that 
 seeing none, pure doubted the delete and checked. The fixture's part: the check lied. On a list that reflects the
 server, the same check would have shown the item gone. The pre-registered readings above still describe what moved
 the rate (the model, and the channel, change how often pure checks), but the size of every delete-item ablation
-effect recorded before `cf06826` depends on the static page, and none of them measures the cost of the missing write
+effect recorded before `d8d01f9` depends on the static page, and none of them measures the cost of the missing write
 line alone.
 
 ## Other numbers

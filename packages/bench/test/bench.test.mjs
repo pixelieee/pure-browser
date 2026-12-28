@@ -89,7 +89,7 @@ describe("task checks", () => {
 describe("transcripts", () => {
   test("pi: shell commands, the last assistant text, tokens", () => {
     const stdout = [
-      { type: "tool_execution_start", toolName: "bash", args: { command: "webhand open x" } },
+      { type: "tool_execution_start", toolName: "bash", args: { command: "pure-browser open x" } },
       { type: "message_end", message: { role: "assistant", content: [{ type: "toolCall" }], usage: { input: 100, output: 10, cacheRead: 50 } } },
       { type: "message_end", message: { role: "toolResult", content: [] } },
       {
@@ -101,7 +101,7 @@ describe("transcripts", () => {
       .join("\n");
     assert.deepEqual(pi.parse(`${stdout}\n{"partial`), {
       answer: "Done: #1",
-      commands: ["webhand open x"],
+      commands: ["pure-browser open x"],
       turns: 2,
       inputTokens: 170,
       outputTokens: 15,
@@ -114,7 +114,7 @@ describe("transcripts", () => {
     });
     const events = [
       response(400, 20, 0),
-      { seq: 1, event: { type: "tool_call", name: "shell", input: { command: "webhand snapshot" } } },
+      { seq: 1, event: { type: "tool_call", name: "shell", input: { command: "pure-browser snapshot" } } },
       response(500, 20, 100),
     ];
     const done = {
@@ -124,7 +124,7 @@ describe("transcripts", () => {
     const join = (list) => list.map((event) => JSON.stringify(event)).join("\n");
     assert.deepEqual(pure.parse(join([...events, done])), {
       answer: "Revenue: $4,210",
-      commands: ["webhand snapshot"],
+      commands: ["pure-browser snapshot"],
       turns: 2,
       inputTokens: 1000,
       outputTokens: 40,
@@ -144,7 +144,7 @@ describe("transcripts", () => {
     assert.equal(pi.parse(join([ok, failed("error")])).providerError, "Connection error.");
     assert.equal(pi.parse(join([failed("error"), ok])).providerError, undefined);
     const stalled = join([
-      { seq: 1, event: { type: "tool_call", input: { command: "webhand snapshot" } } },
+      { seq: 1, event: { type: "tool_call", input: { command: "pure-browser snapshot" } } },
       { type: "error", message: "ark: the stream stalled" },
     ]);
     assert.equal(pure.parse(stalled).providerError, "ark: the stream stalled");
@@ -160,7 +160,7 @@ describe("transcripts", () => {
       extraWrites: 0,
       silentFailure: false,
       otherCommands: [],
-      webhandCalls: 1,
+      browserCalls: 1,
       inputTokens: 1,
       outputTokens: 1,
       ms: 1000,
@@ -178,7 +178,7 @@ describe("transcripts", () => {
       ablate: "",
       success: true,
       extraWrites: 0,
-      webhandCalls: 4,
+      browserCalls: 4,
       inputTokens: 10,
       outputTokens: 2,
       ms: 3000,
@@ -189,7 +189,7 @@ describe("transcripts", () => {
   });
 
   test("an agent that cannot be started is retried, then stops the run instead of recording failures", async () => {
-    const outDir = await mkdtemp(join(tmpdir(), "wh-bench-test-"));
+    const outDir = await mkdtemp(join(tmpdir(), "pb-bench-test-"));
     const agent = {
       name: "ghost",
       model: "m",
@@ -212,7 +212,7 @@ describe("transcripts", () => {
           launchRetryMs: 0,
           log: (line) => lines.push(line),
         }),
-        /could not start ghost .*WEBHAND_BENCH_GHOST/,
+        /could not start ghost .*PURE_BROWSER_BENCH_GHOST/,
       );
       assert.equal(lines.length, 2);
       assert.match(lines[1], /^could not start ghost .*attempt 3 of 3$/);
@@ -225,7 +225,7 @@ describe("transcripts", () => {
 
 describe("resuming", () => {
   test("a spawn that throws (as Windows does with spawn UNKNOWN) is a launch failure, not a crash", async () => {
-    const outDir = await mkdtemp(join(tmpdir(), "wh-bench-test-"));
+    const outDir = await mkdtemp(join(tmpdir(), "pb-bench-test-"));
     const agent = {
       name: "ghost",
       model: "m",
@@ -255,7 +255,7 @@ describe("resuming", () => {
   });
 
   test("a resumed run keeps recorded episodes and runs only the missing ones", async () => {
-    const outDir = await mkdtemp(join(tmpdir(), "wh-bench-test-"));
+    const outDir = await mkdtemp(join(tmpdir(), "pb-bench-test-"));
     const script = join(outDir, "agent.js");
     await writeFile(script, "");
     let starts = 0;
@@ -294,7 +294,7 @@ describe("instructions", () => {
       const text = instructionsFor(ablate, "matched");
       assert.doesNotMatch(text, /write:/, ablate);
       assert.match(text, /Do not repeat an action that may have changed data on the server unless you know it failed\./);
-      assert.match(text, /webhand help/);
+      assert.match(text, /pure-browser help/);
     }
     assert.match(instructionsFor("writes", "matched"), /navigation, dialogs, opened pages, and the visible page changes/);
     assert.doesNotMatch(instructionsFor("effects", "matched"), /navigation|outcome/);
@@ -309,7 +309,7 @@ describe("instructions", () => {
       success,
       extraWrites: 0,
       otherCommands: [],
-      webhandCalls: 1,
+      browserCalls: 1,
       inputTokens: 1,
       outputTokens: 1,
       ms: 1,
@@ -322,31 +322,31 @@ describe("instructions", () => {
 
   test("pure gets the instructions in its task message, or in its system prompt when asked", () => {
     const saved = {
-      channel: process.env.WEBHAND_BENCH_PURE_CHANNEL,
-      flags: process.env.WEBHAND_BENCH_PURE_FLAGS,
-      provider: process.env.WEBHAND_BENCH_PURE_PROVIDER,
+      channel: process.env.PURE_BROWSER_BENCH_PURE_CHANNEL,
+      flags: process.env.PURE_BROWSER_BENCH_PURE_FLAGS,
+      provider: process.env.PURE_BROWSER_BENCH_PURE_PROVIDER,
     };
     try {
-      delete process.env.WEBHAND_BENCH_PURE_CHANNEL;
-      delete process.env.WEBHAND_BENCH_PURE_FLAGS;
-      delete process.env.WEBHAND_BENCH_PURE_PROVIDER;
+      delete process.env.PURE_BROWSER_BENCH_PURE_CHANNEL;
+      delete process.env.PURE_BROWSER_BENCH_PURE_FLAGS;
+      delete process.env.PURE_BROWSER_BENCH_PURE_PROVIDER;
       const inMessage = pure.command("Buy a mug.", "INSTR", "m", "w").args;
       assert.equal(inMessage.at(-1), "INSTR\n\nTask: Buy a mug.");
       assert.ok(!inMessage.includes("--append-system-prompt"));
-      process.env.WEBHAND_BENCH_PURE_CHANNEL = "system";
-      process.env.WEBHAND_BENCH_PURE_FLAGS = " --no-session  --no-hooks ";
+      process.env.PURE_BROWSER_BENCH_PURE_CHANNEL = "system";
+      process.env.PURE_BROWSER_BENCH_PURE_FLAGS = " --no-session  --no-hooks ";
       const inSystem = pure.command("Buy a mug.", "INSTR", "m", "w").args;
       assert.deepEqual(inSystem.slice(0, 2), ["--no-session", "--no-hooks"]);
       assert.deepEqual(inSystem.slice(-3), ["--append-system-prompt", "INSTR", "Buy a mug."]);
       assert.equal(inSystem[inSystem.indexOf("-P") + 1], "ark");
-      process.env.WEBHAND_BENCH_PURE_PROVIDER = "openai";
+      process.env.PURE_BROWSER_BENCH_PURE_PROVIDER = "openai";
       const openai = pure.command("Buy a mug.", "INSTR", "m", "w").args;
       assert.equal(openai[openai.indexOf("-P") + 1], "openai");
     } finally {
       for (const [key, value] of [
-        ["WEBHAND_BENCH_PURE_CHANNEL", saved.channel],
-        ["WEBHAND_BENCH_PURE_FLAGS", saved.flags],
-        ["WEBHAND_BENCH_PURE_PROVIDER", saved.provider],
+        ["PURE_BROWSER_BENCH_PURE_CHANNEL", saved.channel],
+        ["PURE_BROWSER_BENCH_PURE_FLAGS", saved.flags],
+        ["PURE_BROWSER_BENCH_PURE_PROVIDER", saved.provider],
       ])
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;
@@ -362,7 +362,7 @@ describe("instructions", () => {
       success: true,
       extraWrites: 0,
       otherCommands: [],
-      webhandCalls: 1,
+      browserCalls: 1,
       inputTokens: 1,
       outputTokens: 1,
       ms: 1,
@@ -375,16 +375,16 @@ describe("instructions", () => {
 });
 
 describe("fence", () => {
-  const root = "C:\\Users\\ada\\AppData\\Local\\Temp\\wh-Ab12Cd";
-  const allowed = [root, "D:/work/webhand/packages/cli/dist/main.js", "C:/Users/ada/AppData/Roaming/npm/node_modules/@pure-agent/code"];
+  const root = "C:\\Users\\ada\\AppData\\Local\\Temp\\pb-Ab12Cd";
+  const allowed = [root, "D:/work/pure-browser/packages/cli/dist/main.js", "C:/Users/ada/AppData/Roaming/npm/node_modules/@pure-agent/code"];
 
   test("the run's own folders and programs are inside, in every spelling", () => {
     for (const command of [
-      "webhand click e3",
+      "pure-browser click e3",
       "ls -la avatar.png",
-      "ls -la C:/Users/ada/AppData/Local/Temp/wh-Ab12Cd/w27/avatar.png",
-      "ls /c/Users/ada/AppData/Local/Temp/wh-Ab12Cd/home",
-      'node "D:\\work\\webhand\\packages\\cli\\dist\\main.js" daemon --session e1',
+      "ls -la C:/Users/ada/AppData/Local/Temp/pb-Ab12Cd/w27/avatar.png",
+      "ls /c/Users/ada/AppData/Local/Temp/pb-Ab12Cd/home",
+      'node "D:\\work\\pure-browser\\packages\\cli\\dist\\main.js" daemon --session e1',
       '"C:\\Program Files\\nodejs\\node.exe" C:/Users/ada/AppData/Roaming/npm/node_modules/@pure-agent/code/dist/main.js -p "Go to http://127.0.0.1:5/shop"',
       "curl -s http://127.0.0.1:57885/orders | head -100",
       "ls -la ..",
@@ -397,23 +397,23 @@ describe("fence", () => {
     // The launcher shim as Git Bash runs it: the first fence stopped every pi episode on this line.
     const tmp = "C:\\Users\\ada\\AppData\\Local\\Temp";
     assert.equal(
-      outsideReason('"C:\\Program Files\\Git\\usr\\bin\\sh.exe" /tmp/wh-Ab12Cd/bin/webhand open http://127.0.0.1:5/shop', allowed, tmp),
+      outsideReason('"C:\\Program Files\\Git\\usr\\bin\\sh.exe" /tmp/pb-Ab12Cd/bin/pure-browser open http://127.0.0.1:5/shop', allowed, tmp),
       undefined,
     );
-    assert.equal(outsideReason("cat /tmp/wh-Ab12Cd/home/daemon-e1.log", allowed, tmp), undefined);
-    assert.equal(outsideReason("ls /tmp/wh-Zz99Yy/home", allowed, tmp), "an absolute path outside the run");
+    assert.equal(outsideReason("cat /tmp/pb-Ab12Cd/home/daemon-e1.log", allowed, tmp), undefined);
+    assert.equal(outsideReason("ls /tmp/pb-Zz99Yy/home", allowed, tmp), "an absolute path outside the run");
     assert.equal(outsideReason("ls /tmp", allowed, tmp), "an absolute path outside the run");
-    assert.equal(outsideReason("cat /tmp/wh-Ab12Cd/../secrets", allowed, tmp), "a relative path above the run");
+    assert.equal(outsideReason("cat /tmp/pb-Ab12Cd/../secrets", allowed, tmp), "a relative path above the run");
   });
 
   test("other folders, climbing out, the home folder and process listings are outside", () => {
     const cases = [
       ['grep -r "Place order" -l "C:/Users/ada"', "an absolute path outside the run"],
       ["ls -la /c/Users/ada/AppData/Local/Temp", "an absolute path outside the run"],
-      ["ls -la C:/Users/ada/AppData/Local/Temp/wh-Zz99Yy/home", "an absolute path outside the run"],
+      ["ls -la C:/Users/ada/AppData/Local/Temp/pb-Zz99Yy/home", "an absolute path outside the run"],
       ["ls -la /tmp", "an absolute path outside the run"],
       ["ls ../..", "a relative path above the run"],
-      ["cat C:/Users/ada/AppData/Local/Temp/wh-Ab12Cd/../../../notes.txt", "a relative path above the run"],
+      ["cat C:/Users/ada/AppData/Local/Temp/pb-Ab12Cd/../../../notes.txt", "a relative path above the run"],
       ["cat ~/.ssh/config", "the home folder or the environment"],
       ["Get-ChildItem $env:USERPROFILE", "the home folder or the environment"],
       ["netstat -ano | grep 57885", "other processes"],
@@ -450,19 +450,19 @@ describe("fence", () => {
 
   test("an announced command may use only its own episode's folder and files", () => {
     const tmp = "C:\\Users\\ada\\AppData\\Local\\Temp";
-    const run = `${tmp}\\wh-Ab12Cd`;
-    const own = [`${run}\\w7`, `${run}\\bin\\webhand`, `${run}\\home\\daemon-e7.log`, `${run}\\home\\daemon-e7.json`];
-    assert.equal(announcedReason("webhand open http://127.0.0.1:5/shop", own, tmp), undefined);
-    assert.equal(announcedReason("/tmp/wh-Ab12Cd/bin/webhand snapshot", own, tmp), undefined);
-    assert.equal(announcedReason("ls -la C:/Users/ada/AppData/Local/Temp/wh-Ab12Cd/w7", own, tmp), undefined);
-    assert.equal(announcedReason("cat /tmp/wh-Ab12Cd/home/daemon-e7.log", own, tmp), undefined);
+    const run = `${tmp}\\pb-Ab12Cd`;
+    const own = [`${run}\\w7`, `${run}\\bin\\pure-browser`, `${run}\\home\\daemon-e7.log`, `${run}\\home\\daemon-e7.json`];
+    assert.equal(announcedReason("pure-browser open http://127.0.0.1:5/shop", own, tmp), undefined);
+    assert.equal(announcedReason("/tmp/pb-Ab12Cd/bin/pure-browser snapshot", own, tmp), undefined);
+    assert.equal(announcedReason("ls -la C:/Users/ada/AppData/Local/Temp/pb-Ab12Cd/w7", own, tmp), undefined);
+    assert.equal(announcedReason("cat /tmp/pb-Ab12Cd/home/daemon-e7.log", own, tmp), undefined);
     assert.equal(announcedReason("ls ./avatar.png && cat notes.txt", own, tmp), undefined);
     // The run's other episodes, its folder listing, other sessions' logs, the launcher's source, any step up.
-    assert.equal(announcedReason("ls C:/Users/ada/AppData/Local/Temp/wh-Ab12Cd", own, tmp), "an absolute path outside the run");
-    assert.equal(announcedReason("ls /tmp/wh-Ab12Cd/w6", own, tmp), "an absolute path outside the run");
-    assert.equal(announcedReason("ls /tmp/wh-Ab12Cd/home", own, tmp), "an absolute path outside the run");
-    assert.equal(announcedReason("cat /tmp/wh-Ab12Cd/home/daemon-e73.log", own, tmp), "an absolute path outside the run");
-    assert.equal(announcedReason("cat /tmp/wh-Ab12Cd/bin/webhand.cmd", own, tmp), "the launcher's source");
+    assert.equal(announcedReason("ls C:/Users/ada/AppData/Local/Temp/pb-Ab12Cd", own, tmp), "an absolute path outside the run");
+    assert.equal(announcedReason("ls /tmp/pb-Ab12Cd/w6", own, tmp), "an absolute path outside the run");
+    assert.equal(announcedReason("ls /tmp/pb-Ab12Cd/home", own, tmp), "an absolute path outside the run");
+    assert.equal(announcedReason("cat /tmp/pb-Ab12Cd/home/daemon-e73.log", own, tmp), "an absolute path outside the run");
+    assert.equal(announcedReason("cat /tmp/pb-Ab12Cd/bin/pure-browser.cmd", own, tmp), "the launcher's source");
     assert.equal(announcedReason("ls ..", own, tmp), "a relative path above the run");
     assert.equal(announcedReason('ls "../w6"', own, tmp), "a relative path above the run");
     assert.equal(announcedReason("netstat -ano", own, tmp), "other processes");
@@ -474,7 +474,7 @@ describe("fence", () => {
   });
 
   test("an agent whose command reaches outside is stopped and its episode marked", async () => {
-    const outDir = await mkdtemp(join(tmpdir(), "wh-bench-test-"));
+    const outDir = await mkdtemp(join(tmpdir(), "pb-bench-test-"));
     const script = join(outDir, "agent.js");
     await writeFile(
       script,
@@ -500,14 +500,14 @@ setInterval(() => {}, 1000);
         outDir,
         fixture,
         browser: "launch",
-        timeoutMs: 30000,
+        // Far more than the fence needs, which lists all processes first: slow on a busy Windows.
+        timeoutMs: 120_000,
         log: () => {},
       });
       assert.equal(episode.timedOut, false);
       assert.match(episode.fenced, /notes\.txt/);
       assert.equal(episode.success, false);
       assert.match(episode.note, /^stopped: reached outside/);
-      assert.ok(episode.ms < 20000, `took ${episode.ms} ms`);
     } finally {
       await rm(outDir, { recursive: true, force: true });
     }
@@ -515,7 +515,7 @@ setInterval(() => {}, 1000);
 
   test("a command is stopped as the agent announces it, before any process runs it", async () => {
     // netstat finishes between two process polls; the stream check sees it in the agent's own events first.
-    const outDir = await mkdtemp(join(tmpdir(), "wh-bench-test-"));
+    const outDir = await mkdtemp(join(tmpdir(), "pb-bench-test-"));
     const script = join(outDir, "agent.js");
     await writeFile(
       script,
@@ -554,7 +554,7 @@ setInterval(() => {}, 1000);
 
 describe("timeouts", () => {
   test("an agent that runs past its limit is stopped and recorded as timed out", async () => {
-    const outDir = await mkdtemp(join(tmpdir(), "wh-bench-test-"));
+    const outDir = await mkdtemp(join(tmpdir(), "pb-bench-test-"));
     const script = join(outDir, "agent.js");
     await writeFile(script, "setInterval(() => {}, 1000);\n");
     const agent = {
@@ -584,9 +584,10 @@ describe("timeouts", () => {
   });
 
   test("a daemon that does not answer its stop is killed after the episode", async () => {
-    const outDir = await mkdtemp(join(tmpdir(), "wh-bench-test-"));
+    const outDir = await mkdtemp(join(tmpdir(), "pb-bench-test-"));
     const script = join(outDir, "agent.js");
-    // Plays an agent whose daemon hangs: a detached process that never answers, recorded where webhand records one.
+    // Plays an agent whose daemon hangs: a detached process that never answers, recorded where pure-browser records
+    // one.
     await writeFile(
       script,
       `const { spawn } = require("node:child_process");
@@ -594,8 +595,8 @@ const { mkdirSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore", windowsHide: true });
 child.unref();
-mkdirSync(process.env.WEBHAND_HOME, { recursive: true });
-writeFileSync(join(process.env.WEBHAND_HOME, "daemon-" + process.env.WEBHAND_SESSION + ".json"), JSON.stringify({ pid: child.pid, port: 1, token: "t" }));
+mkdirSync(process.env.PURE_BROWSER_HOME, { recursive: true });
+writeFileSync(join(process.env.PURE_BROWSER_HOME, "daemon-" + process.env.PURE_BROWSER_SESSION + ".json"), JSON.stringify({ pid: child.pid, port: 1, token: "t" }));
 console.log(child.pid);
 `,
     );

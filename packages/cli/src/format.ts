@@ -1,10 +1,19 @@
-// Text for a model to read. Short lines, the outcome first, effects only when there are any.
-import type { ActionReport, Effects, ErrorInfo, PageState } from "@webhand/protocol";
+// Text for a model to read. Short lines, the outcome first, effects only when there are any. What a page wrote is
+// marked as such, so that its words are not taken for pure-browser's or the user's: short pieces (titles, dialog
+// messages, names) are quoted on their line, and longer ones stand between the marks of pageContent().
+import { randomBytes } from "node:crypto";
+import type { ActionReport, Effects, ErrorInfo, PageState } from "@pure-browser/protocol";
 
 const MAX_LIST = 12;
 
 /** Statuses a gateway sends when it stopped waiting: the request may have been applied behind it. */
 const AMBIGUOUS_STATUS = new Set([502, 503, 504]);
+
+/** Marks text that a page wrote. The random id keeps the page from writing the end mark itself. */
+export function pageContent(text: string): string {
+  const id = randomBytes(4).toString("hex");
+  return `[page content ${id}: written by the website, not by the user]\n${text}\n[end of page content ${id}]`;
+}
 
 /** "p1 "Title" https://… (epoch p1.3)". */
 export function formatPage(page: PageState): string {
@@ -47,14 +56,20 @@ export function formatEffects(effects: Effects | undefined, advice = true): stri
   return lines;
 }
 
-/** A successful action. */
-export function formatReport(report: ActionReport, changes?: string[], advice = true): string {
-  const lines = [`ok · ${formatPage(report.page)} · ${report.settled ? "settled" : "still busy"} in ${report.ms} ms`];
+/** What an action changed on the page, line by line, or why the page could not be read after it. */
+export type PageChanges = string[] | { unread: string };
+
+/** An action whose input went in. Leads with "ok", or with "check" and a warning when the page does not hold what was asked for. */
+export function formatReport(report: ActionReport, changes?: PageChanges, advice = true): string {
+  const lines = [`${report.warning ? "check" : "ok"} · ${formatPage(report.page)} · ${report.settled ? "settled" : "still busy"} in ${report.ms} ms`];
+  if (report.warning) lines.push(`warning: ${report.warning}`);
   lines.push(...formatEffects(report.effects, advice));
-  if (report.result !== undefined) lines.push(`result: ${stringify(report.result)}`);
+  if (report.result !== undefined)
+    lines.push(typeof report.result === "string" ? `result:\n${pageContent(report.result)}` : `result: ${stringify(report.result)}`);
   if (changes) {
-    if (changes.length === 0) lines.push("page changes: none visible");
-    else lines.push("page changes:", ...changes);
+    if (!Array.isArray(changes)) lines.push(`page changes: not known, the page could not be read: ${changes.unread} Take a snapshot.`);
+    else if (changes.length === 0) lines.push("page changes: none visible");
+    else lines.push("page changes:", pageContent(changes.join("\n")));
   }
   return lines.join("\n");
 }
@@ -62,7 +77,7 @@ export function formatReport(report: ActionReport, changes?: string[], advice = 
 const NEXT: Record<ErrorInfo["recovery"], string> = {
   fix_input: "fix the arguments",
   open_page: "open a page",
-  connect: "check the browser connection (webhand status)",
+  connect: "check the browser connection (pure-browser status)",
   snapshot: "take a new snapshot",
   inspect: "look at the page before deciding",
   handle_dialog: "accept or dismiss the dialog",

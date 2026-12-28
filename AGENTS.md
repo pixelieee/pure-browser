@@ -16,12 +16,12 @@ Node 22.13 or later. Run everything from the repository root.
 | Lint and format check | `npx biome check` |
 | Check the dependency rule | `node scripts/check-deps.mjs` |
 | Check action pins | `node scripts/check-pins.mjs` |
-| Run webhand from source | `node packages/cli/dist/main.js help` |
+| Run pure-browser from source | `node packages/cli/dist/main.js help` |
 | Serve the fixture site | `node packages/bench/dist/main.js serve` |
 | Run the agent evaluation | `node packages/bench/dist/main.js run --agent pi` (needs `ARK_API_KEY`) |
 
 Tests run against the built `dist/` files, so build after changing `src/`. `npm test` needs no network and no API
-keys. Tests that need Chrome skip themselves when none is installed (`WEBHAND_CHROME` points at one).
+keys. Tests that need Chrome skip themselves when none is installed (`PURE_BROWSER_CHROME` points at one).
 
 ## Dependency rule
 
@@ -33,7 +33,7 @@ extension           ← protocol (types only)
 bench               ← driver, protocol
 ```
 
-- Import another package only through its entry point: `@webhand/driver`, never a path inside it.
+- Import another package only through its entry point: `@pure-browser/driver`, never a path inside it.
 - `driver` knows nothing about command lines, daemons, MCP or agents. `protocol` does no I/O.
 - Only `cli` reads `process.argv` and the user's state directory. Only `bench` knows about agents and models.
 - `scripts/check-deps.mjs` enforces this, reading the table in ARCHITECTURE.md.
@@ -51,7 +51,7 @@ bench               ← driver, protocol
 - **No side effects at import time**, except in the entry point of a command and the extension service worker.
 - **Every action goes through `act()`.** Call `markDispatched()` right before the first input that can change the
   page. Never report `applied` or `not_applied` for something you cannot know; that is what `unknown` is for.
-- **Errors are `WebhandError`** with a code from `protocol/src/errors.ts` and a message fit for a model to read:
+- **Errors are `PureBrowserError`** with a code from `protocol/src/errors.ts` and a message fit for a model to read:
   what is wrong and what to do instead. Anything else that escapes is reported as `INTERNAL`.
 - **Page scripts** (`driver/src/pagescripts.ts`) are plain function source, run with `this` bound to an element.
   They throw `Error("[CODE] message")` for expected failures and must not mutate before they have checked.
@@ -64,6 +64,8 @@ bench               ← driver, protocol
 
 - `node:test` against `dist/`. Hermetic: no network, no sleeps, no real time where a fake clock does.
 - Chrome tests start a headless Chrome and the bench fixture site on loopback, and skip without Chrome.
+- `npm test` stops what takes more than five minutes. On Node 22 that limit counts for each file as a whole, and files that
+  run routines in Chrome take minutes: every step waits until the page is quiet.
 - A bug fix comes with the test that would have caught it.
 
 ## Security
@@ -72,6 +74,8 @@ bench               ← driver, protocol
   by name.
 - The daemon listens on loopback only, requires its token, and refuses requests with an `Origin` header or a
   foreign `Host`. Keep all three.
+- What a caller may do beyond driving pages (`limits.ts`: files, URL schemes, `eval`) comes from the environment of the
+  CLI or the MCP server, never from a command's arguments, and the daemon checks it before a command runs.
 - The extension attaches only to tabs the host opened and their popups, and detaches from all of them when the
   host disconnects. Never widen that.
 

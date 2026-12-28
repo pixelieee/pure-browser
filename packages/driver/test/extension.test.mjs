@@ -1,19 +1,31 @@
 // The host side of the extension transport, with a fake extension: origin check, hello, request routing, events.
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { describe, test } from "node:test";
 import { WebSocket } from "ws";
+import { WIRE_PROTOCOL, proofText } from "@pure-browser/protocol";
 import { EXTENSION_ID, listenForExtension } from "../dist/index.js";
 
 const PORT = 47391;
+const TOKEN = "a pairing token of at least 32 characters";
+const listen = (options = {}) => listenForExtension({ ports: [PORT], token: TOKEN, ...options });
+const prove = (token, ...what) =>
+  createHmac("sha256", token)
+    .update(proofText(...what))
+    .digest("hex");
 
-/** Connects as the extension would. Resolves with the socket and the host's answer to hello. */
-function fakeExtension(origin = `chrome-extension://${EXTENSION_ID}`, protocol = 1) {
+/** Connects as the extension would, and proves that it holds `token`. Resolves with the socket and the host's answer to hello. */
+function fakeExtension({ origin = `chrome-extension://${EXTENSION_ID}`, protocol = WIRE_PROTOCOL, token = TOKEN } = {}) {
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(`ws://127.0.0.1:${PORT}/webhand/extension`, { origin });
+    const socket = new WebSocket(`ws://127.0.0.1:${PORT}/pure-browser/extension`, { origin });
     socket.once("error", reject);
     socket.once("unexpected-response", (_, response) => reject(new Error(`HTTP ${response.statusCode}`)));
-    socket.once("open", () => socket.send(JSON.stringify({ type: "hello", protocol, extensionVersion: "0.1.0", userAgent: "test" })));
-    socket.once("message", (data) => resolve({ socket, answer: JSON.parse(String(data)) }));
+    socket.once("open", () => socket.send(JSON.stringify({ type: "hello", protocol, extensionVersion: "0.1.0", userAgent: "test", nonce: "e" })));
+    socket.once("message", (data) => {
+      const answer = JSON.parse(String(data));
+      if (answer.type === "welcome") socket.send(JSON.stringify({ type: "proof", proof: prove(token, "extension", PORT, "e", answer.nonce) }));
+      resolve({ socket, answer });
+    });
   });
 }
 
@@ -30,26 +42,40 @@ function serve(socket, handler) {
 
 describe("ExtensionTransport", () => {
   test("refuses a socket from any other origin", async () => {
-    const listener = await listenForExtension({ ports: [PORT] });
+    const listener = await listen();
     try {
-      await assert.rejects(fakeExtension("https://evil.test"), /HTTP 401/);
+      await assert.rejects(fakeExtension({ origin: "https://evil.test" }), /HTTP 401/);
     } finally {
       await listener.close();
     }
   });
 
   test("rejects another wire protocol version", async () => {
-    const listener = await listenForExtension({ ports: [PORT] });
+    const listener = await listen();
     try {
-      const { answer } = await fakeExtension(undefined, 99);
+      const { answer } = await fakeExtension({ protocol: 1 });
       assert.equal(answer.type, "rejected");
+      await assert.rejects(listener.next(1), /was not accepted: it speaks protocol 1.*pure-browser extension/);
+    } finally {
+      await listener.close();
+    }
+  });
+
+  test("proves that it holds the pairing token, and accepts nobody who does not", async () => {
+    const listener = await listen();
+    try {
+      const { socket, answer } = await fakeExtension({ token: "another token" });
+      assert.equal(answer.proof, prove(TOKEN, "host", PORT, "e", answer.nonce));
+      const next = await new Promise((resolve) => socket.once("message", (data) => resolve(JSON.parse(String(data)))));
+      assert.equal(next.type, "rejected");
+      await assert.rejects(listener.next(1), (error) => error.code === "NOT_CONNECTED" && /does not hold the pairing token/.test(error.message));
     } finally {
       await listener.close();
     }
   });
 
   test("opens a tab, routes commands to it and reports its removal", async () => {
-    const listener = await listenForExtension({ ports: [PORT] });
+    const listener = await listen();
     try {
       const connecting = listener.next(2000);
       const { socket, answer } = await fakeExtension();
@@ -70,6 +96,11 @@ describe("ExtensionTransport", () => {
       );
       assert.deepEqual(requests[0].params, { url: "about:blank", group: "agent tabs", active: false });
 
+      await transport.releasePage("tab-7");
+      assert.equal(requests.at(-1).method, "tab.detach");
+      await assert.rejects(transport.send("tab-7", "Page.reload"), (error) => error.reason === "closed");
+      await transport.adoptPage("tab-7");
+
       const gone = new Promise((resolve) => transport.onPageGone((targetId, reason) => resolve([targetId, reason])));
       socket.send(JSON.stringify({ type: "tab_removed", tabId: 7 }));
       assert.deepEqual(await gone, ["tab-7", "the tab was closed"]);
@@ -80,8 +111,24 @@ describe("ExtensionTransport", () => {
     }
   });
 
+  test("a call the extension never answers times out", async () => {
+    const listener = await listen({ callMs: 50 });
+    try {
+      const connecting = listener.next(2000);
+      const { socket } = await fakeExtension();
+      const transport = await connecting;
+      const heard = [];
+      socket.on("message", (data) => heard.push(JSON.parse(String(data)).method));
+      await assert.rejects(transport.openPage("g"), (error) => error.reason === "timeout" && /tab\.create/.test(error.message));
+      assert.deepEqual(heard, ["tab.create"]);
+      await transport.close();
+    } finally {
+      await listener.close();
+    }
+  });
+
   test("child sessions are routed to their tab, and their events carry their session id", async () => {
-    const listener = await listenForExtension({ ports: [PORT] });
+    const listener = await listen();
     try {
       const connecting = listener.next(2000);
       const { socket } = await fakeExtension();

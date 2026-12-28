@@ -1,4 +1,4 @@
-// The outcome model: what a failed command did to the page and the app behind it. This is webhand's central
+// The outcome model: what a failed command did to the page and the app behind it. This is pure-browser's central
 // contract. Every error carries an outcome and a retry safety, so a caller can decide whether repeating the
 // command could duplicate a side effect (submit an order twice, post a comment twice).
 

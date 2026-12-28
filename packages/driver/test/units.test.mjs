@@ -5,11 +5,12 @@ import {
   MODIFIERS,
   NetworkLog,
   RefTable,
-  WebhandError,
+  PureBrowserError,
   clickEvents,
   diffLines,
   keyEvents,
   parseChord,
+  cut,
   renderAXTree,
   toRequestEffect,
 } from "../dist/index.js";
@@ -26,7 +27,7 @@ describe("input", () => {
   test("rejects unknown keys and modifiers with guidance", () => {
     assert.throws(
       () => parseChord("Hyper+a"),
-      (error) => error instanceof WebhandError && error.code === "INVALID_INPUT" && /modifier/.test(error.message),
+      (error) => error instanceof PureBrowserError && error.code === "INVALID_INPUT" && /modifier/.test(error.message),
     );
     assert.throws(() => parseChord("Entr"), /Unknown key "Entr"/);
   });
@@ -139,15 +140,47 @@ describe("NetworkLog", () => {
     );
   });
 
-  test("a redirect keeps one entry with the final URL", () => {
+  const redirected = (method, url, status) => ({
+    sessionId: "s",
+    method: "Network.requestWillBeSent",
+    params: { requestId: "1", request: { method, url }, type: "Document", redirectResponse: { status } },
+  });
+
+  test("a redirected read keeps one entry with the final URL", () => {
     const log = new NetworkLog();
-    log.observe(sent("s", "1", "POST", "https://a.test/login", "Document"));
-    log.observe({
-      ...sent("s", "1", "GET", "https://a.test/home", "Document"),
-      params: { requestId: "1", request: { method: "GET", url: "https://a.test/home" }, redirectResponse: {} },
-    });
+    log.observe(sent("s", "1", "GET", "https://a.test/", "Document"));
+    log.observe(redirected("GET", "https://a.test/home", 302));
     assert.equal(log.list().length, 1);
     assert.equal(log.list()[0].url, "https://a.test/home");
+  });
+
+  test("a write that is redirected to a page is still a write, answered by the redirect", () => {
+    const log = new NetworkLog();
+    log.observe(sent("s", "1", "POST", "https://a.test/orders", "Document"));
+    log.observe(redirected("GET", "https://a.test/orders/1", 303));
+    log.observe({ sessionId: "s", method: "Network.responseReceived", params: { requestId: "1", response: { status: 200 } } });
+    log.observe({ sessionId: "s", method: "Network.loadingFinished", params: { requestId: "1" } });
+    assert.deepEqual(
+      log.since(0).map(({ method, url, status, state }) => [method, url, status, state]),
+      [
+        ["POST", "https://a.test/orders", 303, "finished"],
+        ["GET", "https://a.test/orders/1", 200, "finished"],
+      ],
+    );
+    assert.equal(log.find("1").url, "https://a.test/orders/1");
+  });
+
+  test("a write repeated by a 307 is two writes, and the second is pending until answered", () => {
+    const log = new NetworkLog();
+    log.observe(sent("s", "1", "POST", "https://a.test/old", "Fetch"));
+    log.observe(redirected("POST", "https://a.test/new", 307));
+    assert.deepEqual(
+      log.since(0).map(({ url, state }) => [url, state]),
+      [
+        ["https://a.test/old", "finished"],
+        ["https://a.test/new", "pending"],
+      ],
+    );
   });
 
   test("the same request id in two sessions is two requests", () => {
@@ -182,17 +215,22 @@ describe("RefTable", () => {
     assert.deepEqual(refs.resolve("@e2"), { sessionId: "s", backendNodeId: 11 });
   });
 
-  test("a new epoch makes old refs stale or unknown", () => {
+  test("a new epoch makes old refs stale, and never gives their numbers to other elements", () => {
     const refs = new RefTable();
     refs.setEpoch("p1.1");
     refs.refFor("s", 10);
     refs.setEpoch("p1.2");
+    assert.equal(refs.refFor("s", 20), "e2");
     assert.throws(
       () => refs.resolve("e1", "p1.1"),
       (error) => error.code === "STALE_REF",
     );
     assert.throws(
       () => refs.resolve("e1"),
+      (error) => error.code === "STALE_REF" && error.message.includes("e1 "),
+    );
+    assert.throws(
+      () => refs.resolve("e3"),
       (error) => error.code === "REF_NOT_FOUND",
     );
     assert.throws(
@@ -223,7 +261,7 @@ describe("snapshot rendering", () => {
   ];
 
   test("interactive nodes get refs, labels and repeated text are dropped", () => {
-    const lines = renderAXTree(tree, { maxLines: 100, refFor: (id) => `e${id}` });
+    const lines = renderAXTree(tree, { refFor: (id) => `e${id}` });
     assert.deepEqual(lines, [
       '- heading "Shop" [level=1]',
       '- textbox "Quantity" [ref=e50] [required] value="2"',
@@ -237,21 +275,20 @@ describe("snapshot rendering", () => {
       ax("2", "button", "Avatar", { parentId: "1", backendDOMNodeId: 6, value: { value: "No file chosen" } }),
       ax("3", "button", "Save", { parentId: "1", backendDOMNodeId: 7 }),
     ];
-    assert.deepEqual(renderAXTree(nodes, { maxLines: 100, refFor: (id) => `e${id}` }), [
+    assert.deepEqual(renderAXTree(nodes, { refFor: (id) => `e${id}` }), [
       '- file "Avatar" [ref=e6] value="No file chosen"',
       '- button "Save" [ref=e7]',
     ]);
   });
 
   test("the line budget is stated, not silently applied", () => {
-    const lines = renderAXTree(tree, { maxLines: 1, refFor: (id) => `e${id}` });
-    assert.equal(lines.length, 2);
-    assert.match(lines[1], /more lines/);
+    assert.deepEqual(cut(["a", "b", "c"], 1, "lines"), ["a", "… 2 more lines"]);
+    assert.deepEqual(cut(["a", "b"], 2, "lines"), ["a", "b"]);
   });
 
   test("frame content is nested under its iframe", () => {
     const nodes = [ax("1", "RootWebArea", "", { childIds: ["2"] }), ax("2", "Iframe", "Payment", { parentId: "1", backendDOMNodeId: 9 })];
-    const lines = renderAXTree(nodes, { maxLines: 100, refFor: (id) => `e${id}`, frames: new Map([[9, ['- textbox "Card" [ref=e3]']]]) });
+    const lines = renderAXTree(nodes, { refFor: (id) => `e${id}`, frames: new Map([[9, ['- textbox "Card" [ref=e3]']]]) });
     assert.deepEqual(lines, ['- iframe "Payment"', '  - textbox "Card" [ref=e3]']);
   });
 

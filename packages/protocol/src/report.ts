@@ -57,6 +57,8 @@ export interface ActionReport {
   ms: number;
   /** Command-specific result: the value a field holds after `fill`, the option `select` chose, a script's return value. */
   result?: unknown;
+  /** The input went in, but the page does not hold what was asked for (a field cut the text), or that could not be read. */
+  warning?: string;
 }
 
 /** An empty effects record. */

@@ -5,10 +5,12 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { type BrowserTarget, WebhandError, toErrorInfo } from "@webhand/driver";
+import { type BrowserTarget, PureBrowserError, toErrorInfo } from "@pure-browser/driver";
 import { validate } from "./args.js";
-import { findCommand } from "./commands.js";
-import { type DaemonState, sessionFiles } from "./paths.js";
+import type { RunResult } from "./client.js";
+import { errorText, findCommand } from "./commands.js";
+import { limitsOf } from "./limits.js";
+import { type DaemonState, routinesFolder, sessionFiles } from "./paths.js";
 import { Session } from "./session.js";
 
 /** Options for runDaemon. */
@@ -39,7 +41,7 @@ async function readBody(request: IncomingMessage): Promise<string> {
   let size = 0;
   for await (const chunk of request) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY) throw new WebhandError("INVALID_INPUT", "Request body too large.");
+    if (size > MAX_BODY) throw new PureBrowserError("INVALID_INPUT", "Request body too large.");
     chunks.push(chunk as Buffer);
   }
   return Buffer.concat(chunks).toString("utf8");
@@ -60,7 +62,7 @@ function tokenMatches(header: string | undefined, token: string): boolean {
 /** Starts a daemon and publishes its state file. */
 export async function runDaemon(options: DaemonOptions): Promise<DaemonHandle> {
   const files = sessionFiles(options.home, options.session);
-  const session = new Session(options.session, options.target);
+  const session = new Session(options.session, options.target, routinesFolder(options.home));
   const token = randomBytes(24).toString("hex");
   const idleMs = options.idleMs ?? 30 * 60_000;
   let idleTimer: NodeJS.Timeout | undefined;
@@ -93,14 +95,36 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonHandle> {
       return;
     }
     if (request.method === "POST" && request.url === "/run") {
-      const body = JSON.parse(await readBody(request)) as { command?: string; args?: Record<string, unknown> };
+      // The connection closing before the answer is written is how a caller cancels: an aborted request or a killed CLI.
+      const gone = new AbortController();
+      response.once("close", () => gone.abort());
+      const body = JSON.parse(await readBody(request)) as { command?: string; args?: Record<string, unknown>; limits?: unknown };
+      const answer = (result: RunResult, acts: boolean, text: string): void => {
+        if (gone.signal.aborted) {
+          if (acts) session.leave(`An earlier \`${body.command}\` was cancelled too late to stop it. Do not repeat it blindly. Its report:\n${text}`);
+          return;
+        }
+        const notes = session.takeLeft();
+        send(response, 200, notes.length > 0 ? { ...result, notes } : result);
+      };
+      let acts = false;
       try {
         const command = findCommand(String(body.command));
-        const args = validate(body.args ?? {}, command.params);
-        const output = await session.run(() => command.run(session, args));
-        return send(response, 200, { ok: true, output });
+        const given = validate(body.args ?? {}, command.params);
+        const limits = limitsOf(body.limits);
+        const args = (await command.admit?.(given, limits)) ?? given;
+        acts = command.acts ?? false;
+        const takesPage = command.params.some((param) => param.name === "page");
+        const output = await session.run(
+          (page) => command.run(session, takesPage && page !== undefined ? { ...args, page } : args, gone.signal, limits),
+          command.waits?.(args),
+          args.page as string | undefined,
+          gone.signal,
+        );
+        return answer({ ok: true, output }, acts, output.text);
       } catch (error) {
-        return send(response, 200, { ok: false, error: toErrorInfo(error) });
+        const info = toErrorInfo(error);
+        return answer({ ok: false, error: info }, acts && info.outcome !== "not_applied", errorText(info));
       }
     }
     send(response, 404, { ok: false, error: { message: "not found" } });
@@ -111,8 +135,10 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonHandle> {
     stopping = true;
     clearTimeout(idleTimer);
     await session.close().catch(() => undefined);
+    // A request still being served must not keep the daemon: its browser is gone, so it has a moment to answer.
+    const cut = setTimeout(() => server.closeAllConnections(), 1000);
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    server.closeAllConnections();
+    clearTimeout(cut);
     const published = await readFile(files.state, "utf8").catch(() => "");
     if (published.includes(`"pid":${process.pid},`)) await rm(files.state, { force: true });
     resolveStopped();

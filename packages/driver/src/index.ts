@@ -1,18 +1,21 @@
-// @webhand/driver: drive Chrome through the DevTools protocol with an honest outcome for every action.
-export { type ActOptions, type ActionSteps, act } from "./act.js";
+// @pure-browser/driver: drive Chrome through the DevTools protocol with an honest outcome for every action.
+export { type ActOptions, type ActionSteps, type Verified, act } from "./act.js";
 export * as actions from "./actions.js";
 export type { ClickArgs, FillResult, TargetArgs, UploadResult } from "./actions.js";
 export { Browser } from "./browser.js";
 export { type BrowserTarget, type Connection, connect, parseBrowserTarget } from "./connect.js";
-export { WebhandError, type WebhandErrorOptions, toErrorInfo } from "./errors.js";
+export * as elements from "./elements.js";
+export type { Beside, Description, Found, Identity, PageElement, PageReading, Wanted } from "./elements.js";
+export { PureBrowserError, cancelled, type PureBrowserErrorOptions, toErrorInfo } from "./errors.js";
 export { type KeyChord, MODIFIERS, clickEvents, keyEvents, parseChord } from "./input.js";
 export { type LaunchOptions, type LaunchedChrome, findChrome, launchChrome } from "./launch.js";
 export { NetworkLog, type NetworkEntry, isWrite, toRequestEffect } from "./network.js";
 export * as observe from "./observe.js";
 export type { NetworkListItem, ScreenshotResult, SnapshotArgs, SnapshotResult, WaitArgs } from "./observe.js";
 export { type DialogState, type ElementHandle, Page } from "./page.js";
-export { type RefTarget, RefTable } from "./refs.js";
-export { type AXNode, type RenderOptions, diffLines, renderAXTree } from "./snapshot.js";
+export { RefCounter, type RefTarget, RefTable } from "./refs.js";
+export { type AXNode, type RenderOptions, cut, diffLines, renderAXTree } from "./snapshot.js";
+export { type Heard, type WatchOptions, outline, watch } from "./watch.js";
 export { CdpTransport, connectCdp } from "./transport/cdp.js";
 export { EXTENSION_ID, type ExtensionListener, ExtensionTransport, type ListenOptions, listenForExtension } from "./transport/extension.js";
-export { type CdpEvent, type OpenedTarget, type PageTarget, type Transport, TransportError } from "./transport/transport.js";
+export { CALL_MS, type CdpEvent, type OpenedTarget, type PageTarget, type Transport, TransportError } from "./transport/transport.js";

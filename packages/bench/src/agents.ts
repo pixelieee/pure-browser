@@ -54,7 +54,7 @@ export const pi: AgentAdapter = {
   name: "pi",
   model: "glm-5.3-flash",
   command: (prompt, instructions, model) => ({
-    file: process.env.WEBHAND_BENCH_PI || "pi",
+    file: process.env.PURE_BROWSER_BENCH_PI || "pi",
     args: [
       "-p",
       "--mode",
@@ -111,20 +111,21 @@ export const pi: AgentAdapter = {
 
 /**
  * pure (pixelieee/pure-agent), one task with NDJSON events. Builds before 0.1.x had no way to add to the system
- * prompt, so the instructions go at the top of the task message unless WEBHAND_BENCH_PURE_CHANNEL=system, which uses
- * --append-system-prompt (newer builds). WEBHAND_BENCH_PURE_FLAGS adds flags a build needs, space-separated.
- * WEBHAND_BENCH_PURE_PROVIDER picks the provider (default ark): builds after pixelieee/pure-agent#186 have no ark
+ * prompt, so the instructions go at the top of the task message unless PURE_BROWSER_BENCH_PURE_CHANNEL=system, which
+ * uses
+ * --append-system-prompt (newer builds). PURE_BROWSER_BENCH_PURE_FLAGS adds flags a build needs, space-separated.
+ * PURE_BROWSER_BENCH_PURE_PROVIDER picks the provider (default ark): builds after pixelieee/pure-agent#186 have no ark
  * provider and reach Ark as openai-compatible.
  */
 export const pure: AgentAdapter = {
   name: "pure",
   model: "deepseek-v4.1-flash",
   command: (prompt, instructions, model, cwd) => ({
-    file: process.env.WEBHAND_BENCH_PURE || "pure",
+    file: process.env.PURE_BROWSER_BENCH_PURE || "pure",
     args: [
-      ...(process.env.WEBHAND_BENCH_PURE_FLAGS ?? "").split(/\s+/).filter(Boolean),
+      ...(process.env.PURE_BROWSER_BENCH_PURE_FLAGS ?? "").split(/\s+/).filter(Boolean),
       "-P",
-      process.env.WEBHAND_BENCH_PURE_PROVIDER || "ark",
+      process.env.PURE_BROWSER_BENCH_PURE_PROVIDER || "ark",
       "-m",
       model,
       "--json",
@@ -138,8 +139,8 @@ export const pure: AgentAdapter = {
       "--max-turns",
       "60",
       "--pass-env",
-      "WEBHAND_HOME,WEBHAND_SESSION,WEBHAND_BROWSER,WEBHAND_ABLATE",
-      ...(process.env.WEBHAND_BENCH_PURE_CHANNEL === "system"
+      "PURE_BROWSER_HOME,PURE_BROWSER_SESSION,PURE_BROWSER_BROWSER,PURE_BROWSER_ABLATE,PURE_BROWSER_ALLOW",
+      ...(process.env.PURE_BROWSER_BENCH_PURE_CHANNEL === "system"
         ? ["--append-system-prompt", instructions, prompt]
         : [`${instructions}\n\nTask: ${prompt}`]),
     ],

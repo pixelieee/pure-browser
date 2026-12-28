@@ -6,7 +6,7 @@ up. Every episode ran inside the runner's fence (`--no-fence` not used).
 
 ## Follow-ups
 
-Built from main with `cli` and `driver` as of `c793876` (the advice ablation); later commits before the runs
+Built from main with `cli` and `driver` as of `4e2f445` (the advice ablation); later commits before the runs
 changed only `packages/bench` (the fence). Each follow-up has its own full-report control on that build.
 
 ```
@@ -84,8 +84,8 @@ run's folder to find it. Without that episode the cell is 29/29.
 
 ## Model cross-over
 
-pi on `deepseek-v4.1-flash`, pure on `glm-5.3-flash`, full reports, the lost response and delete-item. Run from
-`../webhand-exp`, the build of the main runs (tag `exp-2026-12-14` with `packages/bench` from main). The other
+pi on `deepseek-v4.1-flash`, pure on `glm-5.3-flash`, full reports, the lost response and delete-item. Run with
+the build of the main runs (tag `exp-2026-12-14` with `packages/bench` from main). The other
 pairings are the main runs (`runs/full-2026-12-14`).
 
 ```

@@ -1,14 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Webhand",
-  "description": "Lets local agents drive tabs they open in this Chrome, through the webhand CLI. Agent tabs are grouped and visible.",
+  "name": "Pure Browser",
+  "description": "Lets local agents drive tabs they open in this Chrome, through the pure-browser CLI. Agent tabs are grouped and visible.",
   "version": "0.1.0",
   "minimum_chrome_version": "125",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuZ/LjToaGSFRsoU75V1sc5l6Mda+xdTsfkY01hE8ORp7J7nrQp6gyRp2DLCyZJc7DjZKtYpkMNCghkWrRRFgIUau1k/iiw5ioJCoZ6RLa+9dlEDG5xoHxTOBJnnhEDfHjvBWD4qjyynOtMp39WeVABV/LeajyaLXc2C4EkSiC9Ff2MRm0yzlIFhzjr5afwRzp/RbrM5O13wzHGQOtUCQkam7yEW5wsh3kEXj5VhZbzIOU1Bs/9t9gBdZkIbe5aObWWkHbz3+b/mgWzKkhAHWmozdSzjs4h1f06sKhkdYlHfVpSPbkW5CPsx5Da3G88P4anABZQHBnaospZ08UC6N2wIDAQAB",
   "permissions": ["alarms", "debugger", "tabs", "tabGroups"],
   "background": { "service_worker": "dist/service-worker.js", "type": "module" },
   "action": {
-    "default_title": "Webhand: not connected",
+    "default_title": "Pure Browser: not connected",
     "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
   },
   "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }

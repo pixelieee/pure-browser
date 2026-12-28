@@ -1,6 +1,6 @@
-# @webhand/bench
+# @pure-browser/bench
 
-Evaluates webhand with real agents. A fixture site with the hazards browser agents trip on (covered buttons, slow
+Evaluates pure-browser with real agents. A fixture site with the hazards browser agents trip on (covered buttons, slow
 writes, confirm dialogs, cross-site iframes, popups, client-side routing, validation after submit) records every
 write on the server, so a task is scored on what happened, not on what the agent says happened.
 

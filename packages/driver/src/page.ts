@@ -1,10 +1,12 @@
 // Page: one tab, reached through one root session plus a child session per out-of-process iframe. It tracks what the
 // rest of the driver needs to act safely: the document epoch (refs are bound to it), main-frame loading, open
 // dialogs, the network log, and where each frame sits in the top-level viewport.
-import type { PageState } from "@webhand/protocol";
-import { WebhandError } from "./errors.js";
+import type { PageState } from "@pure-browser/protocol";
+import { cancelled, PureBrowserError } from "./errors.js";
+import type { FrameNodes } from "./frames.js";
 import { isWrite, NetworkLog } from "./network.js";
-import { RefTable } from "./refs.js";
+import { ACTIVE_ELEMENT } from "./pagescripts.js";
+import { type RefCounter, RefTable } from "./refs.js";
 import { type CdpEvent, type Transport, TransportError } from "./transport/transport.js";
 
 /** A child session for an out-of-process iframe. */
@@ -39,14 +41,28 @@ export interface OpenedRecord {
   page: Page;
 }
 
+/** Limits for calls that differ from the default: a server may be slow to answer a navigation, a script may wait. */
+const NAVIGATE_MS = 25_000;
+const SCRIPT_MS = 25_000;
+/** The title is a courtesy in every report; a page that is stuck must not hold the report for it. */
+const TITLE_MS = 2000;
+/** How long after the page asked for a popup to wait for it: Chrome may need longer to create it than a page is quiet. */
+const POPUP_MS = 2000;
+/** How long a cancelled command that has sent input still listens for what the input caused. */
+const AFTER_CANCEL_MS = 500;
+
 const BRACKET_CODE = /^\[([A-Z_]+)\]\s*/;
+/** The longest wait for the script that a dialog held. */
+const RESUME_MS = 3000;
 
 /** One tab owned by a session. Create with Page.attach. */
 export class Page {
   readonly network = new NetworkLog();
-  readonly refs = new RefTable();
+  readonly refs: RefTable;
   /** Snapshot lines from the last snapshot, for diffs. */
   lastSnapshot: string[] | undefined;
+  /** What the last snapshot was made from, to describe the elements that the caller saw in it. */
+  lastFrames: FrameNodes | undefined;
   url = "about:blank";
   private epochCounter = 0;
   private mainFrameId = "";
@@ -61,21 +77,32 @@ export class Page {
   private openedSeq = 0;
   private readonly waiters = new Set<() => void>();
   private readonly unsubscribe: () => void;
+  private tail: Promise<unknown> = Promise.resolve();
+  /** The running command's cancellation, and whether it has begun to send input. */
+  private signal: AbortSignal | undefined;
+  private committed = false;
+  /** Until when to wait for each popup that the page has asked for and that is not here yet. */
+  private popups: number[] = [];
 
   private constructor(
     readonly id: string,
     readonly targetId: string,
     readonly sessionId: string,
     private readonly transport: Transport,
+    counter: RefCounter | undefined,
   ) {
+    this.refs = new RefTable(counter);
     this.unsubscribe = transport.onEvent((event) => this.onEvent(event));
     this.network.isMainDocument = (entry) => entry.sessionId === this.sessionId && (!entry.frameId || entry.frameId === this.mainFrameId);
   }
 
-  /** Attaches to a page target and enables the domains the driver relies on. */
-  static async attach(id: string, transport: Transport, target: { targetId: string; sessionId: string }): Promise<Page> {
-    const page = new Page(id, target.targetId, target.sessionId, transport);
+  /** Attaches to a page target and enables the domains the driver relies on. Pages of one session share a ref counter. */
+  static async attach(id: string, transport: Transport, target: { targetId: string; sessionId: string }, counter?: RefCounter): Promise<Page> {
+    const page = new Page(id, target.targetId, target.sessionId, transport, counter);
     await page.enable(target.sessionId);
+    // An agent's tab is seldom the one in front, and Chrome draws a hidden tab hardly ever: mouse input waits seconds for
+    // a frame, and input for a cross-site frame goes to the outer page. This makes the tab count as visible and focused.
+    await transport.send(target.sessionId, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => undefined);
     const { frameTree } = await transport.send<{ frameTree: { frame: { id: string; url: string; loaderId: string } } }>(
       target.sessionId,
       "Page.getFrameTree",
@@ -120,6 +147,59 @@ export class Page {
       .map(({ sessionId, frameId }) => ({ sessionId, frameId }));
   }
 
+  /**
+   * Runs work on this page after what was queued before it, so that two callers never interleave input. Work cancelled
+   * through `signal` before its turn does not run. Later it is interrupted with CANCELLED, but only until it commits.
+   */
+  exclusive<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const result = this.tail.then(async () => {
+      this.signal = signal;
+      this.committed = false;
+      try {
+        this.checkCancelled();
+        return await work();
+      } finally {
+        this.signal = undefined;
+      }
+    });
+    this.tail = result.catch(() => undefined);
+    return result;
+  }
+
+  /**
+   * Marks that the running command is about to send input; throws CANCELLED when it was cancelled. From here on a
+   * cancellation only shortens the waiting: input that has begun is completed, so that no key or button stays down.
+   */
+  commit(): void {
+    this.checkCancelled();
+    this.committed = true;
+  }
+
+  /** Throws CANCELLED when the running command was cancelled before it sent any input. */
+  checkCancelled(): void {
+    if (this.signal?.aborted && !this.committed) throw cancelled();
+  }
+
+  /** Waits for a call that has no lasting effect, or until the running command is cancelled. */
+  private async interruptible<T>(call: Promise<T>): Promise<T> {
+    const signal = this.signal;
+    if (!signal || this.committed) return call;
+    let stop: () => void = () => undefined;
+    const interrupted = new Promise<never>((_, reject) => {
+      const onAbort = () => {
+        if (!this.committed) reject(cancelled());
+      };
+      signal.addEventListener("abort", onAbort);
+      stop = () => signal.removeEventListener("abort", onAbort);
+      if (signal.aborted) onAbort();
+    });
+    try {
+      return await Promise.race([call, interrupted]);
+    } finally {
+      stop();
+    }
+  }
+
   /** Marks the page closed and stops listening. Called by the session when the tab goes away. */
   markClosed(reason: string): void {
     if (this.closedReason) return;
@@ -133,6 +213,7 @@ export class Page {
   /** Records a page this page opened, for the effects of the running action. */
   recordOpened(page: Page): void {
     this.openedLog.push({ seq: ++this.openedSeq, page });
+    this.popups.shift();
     this.notify();
   }
 
@@ -150,19 +231,19 @@ export class Page {
   async state(): Promise<PageState> {
     let title = "";
     if (!this.closedReason && !this.dialogState) {
-      const read = await this.send<EvalResult>(this.sessionId, "Runtime.evaluate", { expression: "document.title", returnByValue: true }).catch(
-        () => undefined,
-      );
+      const params = { expression: "document.title", returnByValue: true };
+      const read = await this.send<EvalResult>(this.sessionId, "Runtime.evaluate", params, TITLE_MS).catch(() => undefined);
       title = String(read?.result.value ?? "");
     }
     return { pageId: this.id, url: this.url, title, epoch: this.epoch };
   }
 
   /** Sends a command on one of this page's sessions; a closed page throws PAGE_CLOSED. */
-  async send<T = unknown>(sessionId: string, method: string, params: Record<string, unknown> = {}): Promise<T> {
+  async send<T = unknown>(sessionId: string, method: string, params: Record<string, unknown> = {}, timeoutMs?: number): Promise<T> {
     if (this.closedReason)
-      throw new WebhandError("PAGE_CLOSED", `The page closed: ${this.closedReason}.`, { outcome: "not_applied", retrySafety: "safe" });
-    return this.transport.send<T>(sessionId, method, params);
+      throw new PureBrowserError("PAGE_CLOSED", `The page closed: ${this.closedReason}.`, { outcome: "not_applied", retrySafety: "safe" });
+    this.checkCancelled();
+    return this.interruptible(this.transport.send<T>(sessionId, method, params, timeoutMs));
   }
 
   /**
@@ -195,19 +276,20 @@ export class Page {
   }
 
   /** Evaluates an expression in the main frame and returns its JSON value. Page exceptions throw PAGE_SCRIPT_ERROR. */
-  async evaluate(expression: string, options: { awaitPromise?: boolean; userGesture?: boolean } = {}): Promise<unknown> {
-    const read = await this.send<EvalResult>(this.sessionId, "Runtime.evaluate", {
+  async evaluate(expression: string, options: { awaitPromise?: boolean; userGesture?: boolean; timeoutMs?: number } = {}): Promise<unknown> {
+    const params = {
       expression,
       returnByValue: true,
       awaitPromise: options.awaitPromise ?? true,
       userGesture: options.userGesture ?? true,
       replMode: true,
-    });
-    if (read.exceptionDetails) throw new WebhandError("PAGE_SCRIPT_ERROR", describeException(read.exceptionDetails));
+    };
+    const read = await this.send<EvalResult>(this.sessionId, "Runtime.evaluate", params, options.timeoutMs ?? SCRIPT_MS);
+    if (read.exceptionDetails) throw pageScriptError(describeException(read.exceptionDetails));
     return read.result.value;
   }
 
-  /** Calls a page function with `this` bound to an element. Bracketed [CODE] errors become WebhandErrors. */
+  /** Calls a page function, not an async one, with `this` bound to an element. Works while the page is halted. Bracketed [CODE] errors become PureBrowserErrors. */
   async callOn<T = unknown>(element: ElementHandle, functionDeclaration: string, args: unknown[] = []): Promise<T> {
     const objectId = await this.objectId(element);
     const read = await this.send<EvalResult>(element.sessionId, "Runtime.callFunctionOn", {
@@ -215,13 +297,12 @@ export class Page {
       functionDeclaration,
       arguments: args.map((value) => ({ value })),
       returnByValue: true,
-      awaitPromise: true,
     });
     if (read.exceptionDetails) {
       const message = describeException(read.exceptionDetails);
       const code = BRACKET_CODE.exec(message)?.[1];
-      if (code && isDriverCode(code)) throw new WebhandError(code, message.replace(BRACKET_CODE, ""));
-      throw new WebhandError("PAGE_SCRIPT_ERROR", message);
+      if (code && isDriverCode(code)) throw new PureBrowserError(code, message.replace(BRACKET_CODE, ""));
+      throw pageScriptError(message);
     }
     return read.result.value as T;
   }
@@ -240,20 +321,42 @@ export class Page {
       expression: `(() => { const m = document.querySelectorAll(${JSON.stringify(target)}); return m.length === 1 ? m[0] : m.length; })()`,
       returnByValue: false,
     });
-    if (read.exceptionDetails) throw new WebhandError("INVALID_INPUT", `"${target}" is neither a ref (e12) nor a valid CSS selector.`);
+    if (read.exceptionDetails) throw new PureBrowserError("INVALID_INPUT", `"${target}" is neither a ref (e12) nor a valid CSS selector.`);
     if (read.result.type === "number") {
       const count = Number(read.result.value);
-      if (count === 0) throw new WebhandError("REF_NOT_FOUND", `No element matches ${JSON.stringify(target)}.`);
-      throw new WebhandError(
+      if (count === 0) throw new PureBrowserError("REF_NOT_FOUND", `No element matches ${JSON.stringify(target)}.`);
+      throw new PureBrowserError(
         "AMBIGUOUS_TARGET",
         `${count} elements match ${JSON.stringify(target)}. Use a ref from a snapshot, or a narrower selector.`,
       );
     }
     const objectId = read.result.objectId;
-    if (!objectId) throw new WebhandError("REF_NOT_FOUND", `No element matches ${JSON.stringify(target)}.`);
-    const { node } = await this.send<{ node: { backendNodeId: number } }>(this.sessionId, "DOM.describeNode", { objectId });
-    await this.send(this.sessionId, "Runtime.releaseObject", { objectId }).catch(() => undefined);
-    return { sessionId: this.sessionId, backendNodeId: node.backendNodeId };
+    if (!objectId) throw new PureBrowserError("REF_NOT_FOUND", `No element matches ${JSON.stringify(target)}.`);
+    return this.handleOf(this.sessionId, objectId);
+  }
+
+  /** The element that keys go to, inside iframes and shadow roots too; undefined when nothing has the focus. */
+  async focused(): Promise<ElementHandle | undefined> {
+    let sessionId = this.sessionId;
+    for (;;) {
+      const read = await this.send<EvalResult>(sessionId, "Runtime.evaluate", { expression: ACTIVE_ELEMENT, returnByValue: false });
+      if (!read.result.objectId) return undefined;
+      const handle = await this.handleOf(sessionId, read.result.objectId);
+      let inside: string | undefined;
+      for (const child of this.childFrames(sessionId)) {
+        const owner = await this.send<{ backendNodeId: number }>(sessionId, "DOM.getFrameOwner", { frameId: child.frameId }).catch(() => undefined);
+        if (owner?.backendNodeId === handle.backendNodeId) inside = child.sessionId;
+      }
+      if (inside === undefined) return handle;
+      sessionId = inside;
+    }
+  }
+
+  /** Turns a Runtime object that is a node into a handle, and releases the object. */
+  private async handleOf(sessionId: string, objectId: string): Promise<ElementHandle> {
+    const { node } = await this.send<{ node: { backendNodeId: number } }>(sessionId, "DOM.describeNode", { objectId });
+    await this.send(sessionId, "Runtime.releaseObject", { objectId }).catch(() => undefined);
+    return { sessionId, backendNodeId: node.backendNodeId };
   }
 
   /** A Runtime object id for an element. A node that is gone throws STALE_REF. */
@@ -265,7 +368,7 @@ export class Page {
       return object.objectId;
     } catch (error) {
       if (error instanceof TransportError && error.reason === "protocol") {
-        throw new WebhandError("STALE_REF", "The element is no longer in the document. Take a new snapshot.");
+        throw new PureBrowserError("STALE_REF", "The element is no longer in the document. Take a new snapshot.");
       }
       throw error;
     }
@@ -283,7 +386,7 @@ export class Page {
     }
     await this.send(element.sessionId, "DOM.scrollIntoViewIfNeeded", { backendNodeId: element.backendNodeId }).catch((error: unknown) => {
       if (error instanceof TransportError && error.reason === "protocol")
-        throw new WebhandError("TARGET_NOT_INTERACTABLE", `The element cannot be scrolled into view: ${error.message}`);
+        throw new PureBrowserError("TARGET_NOT_INTERACTABLE", `The element cannot be scrolled into view: ${error.message}`);
       throw error;
     });
   }
@@ -300,8 +403,8 @@ export class Page {
 
   /** Navigates the main frame. Resolves when the navigation commits; NAVIGATION_FAILED when it cannot. */
   async navigate(url: string): Promise<void> {
-    const result = await this.send<{ errorText?: string; loaderId?: string }>(this.sessionId, "Page.navigate", { url });
-    if (result.errorText) throw new WebhandError("NAVIGATION_FAILED", `Navigation to ${url} failed: ${result.errorText}.`);
+    const result = await this.send<{ errorText?: string; loaderId?: string }>(this.sessionId, "Page.navigate", { url }, NAVIGATE_MS);
+    if (result.errorText) throw new PureBrowserError("NAVIGATION_FAILED", `Navigation to ${url} failed: ${result.errorText}.`);
     if (result.loaderId) {
       this.loading = true;
       this.domReady = false;
@@ -310,20 +413,43 @@ export class Page {
 
   /** Accepts or dismisses the open dialog. */
   async handleDialog(accept: boolean, promptText?: string): Promise<void> {
-    if (!this.dialogState) throw new WebhandError("INVALID_INPUT", "No dialog is open.");
+    if (!this.dialogState) throw new PureBrowserError("INVALID_INPUT", "No dialog is open.");
     await this.send(this.sessionId, "Page.handleJavaScriptDialog", { accept, ...(promptText === undefined ? {} : { promptText }) });
   }
 
   /**
-   * Waits until the page is quiet: main document parsed (DOMContentLoaded) and no busy request for `quietMs`, or until `budgetMs`
-   * passes. Resolves true when quiet was reached. Driven by page and network events, plus a recheck while busy: a
+   * Waits until the script that a dialog held has gone on and ended, or until the next dialog, RESUME_MS at most. Until
+   * then the page is as silent as one that has nothing to do. It answers no other script before.
+   */
+  async resumed(): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const limit = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, RESUME_MS);
+    });
+    // A page that the answer led away from has no answer to give, and nothing to wait for.
+    const ended = this.untilDialog(this.evaluate("0", { userGesture: false })).catch(() => undefined);
+    await Promise.race([ended, limit]);
+    clearTimeout(timer);
+  }
+
+  /**
+   * Waits until the page is quiet: main document parsed (DOMContentLoaded), and no busy request and no popup on its way for `quietMs`, or until `budgetMs`
+   * passes or the command is cancelled. Resolves true when quiet was reached. Driven by page and network events, plus a recheck while busy: a
    * request stops counting when it grows old, and no event says so.
    */
   settle(budgetMs: number, quietMs = 400): Promise<boolean> {
     return new Promise((resolve) => {
       let quietTimer: NodeJS.Timeout | undefined;
       let recheck: NodeJS.Timeout | undefined;
+      const signal = this.signal;
+      // Input has gone in: listen a moment longer, or the report misses a write that is on its way.
+      const onAbort = () => {
+        if (!this.committed) return finish(false);
+        clearTimeout(budget);
+        budget = setTimeout(() => finish(false), Math.min(budgetMs, AFTER_CANCEL_MS));
+      };
       const finish = (value: boolean) => {
+        signal?.removeEventListener("abort", onAbort);
         clearTimeout(quietTimer);
         clearTimeout(recheck);
         clearTimeout(budget);
@@ -333,16 +459,18 @@ export class Page {
       };
       const check = () => {
         if (this.closedReason || this.dialogState) return finish(true);
-        const busy = (this.loading && !this.domReady) || this.network.busy().length > 0;
+        const busy = (this.loading && !this.domReady) || this.network.busy().length > 0 || this.popups.some((until) => until > Date.now());
         clearTimeout(quietTimer);
         clearTimeout(recheck);
         quietTimer = busy ? undefined : setTimeout(() => finish(true), quietMs);
         recheck = busy ? setTimeout(check, 250) : undefined;
       };
-      const budget = setTimeout(() => finish(false), budgetMs);
+      let budget = setTimeout(() => finish(false), budgetMs);
       const unsubscribeNetwork = this.network.onChange(check);
       this.waiters.add(check);
-      check();
+      signal?.addEventListener("abort", onAbort);
+      if (signal?.aborted) onAbort();
+      else check();
     });
   }
 
@@ -406,10 +534,15 @@ export class Page {
             this.epochCounter++;
             this.refs.setEpoch(this.epoch);
             this.lastSnapshot = undefined;
+            this.lastFrames = undefined;
           }
-        }
+        } else if (!root && !frame.parentId) this.refs.dropSession(event.sessionId);
         break;
       }
+      case "Page.windowOpen":
+        // Without a user gesture the popup blocker steps in and nothing follows.
+        if (params.userGesture === true) this.popups.push(Date.now() + POPUP_MS);
+        break;
       case "Page.navigatedWithinDocument":
         if (root && params.frameId === this.mainFrameId) this.url = String(params.url);
         break;
@@ -492,4 +625,9 @@ function describeException(details: NonNullable<EvalResult["exceptionDetails"]>)
       .replace(/^\w*Error:\s*/, "")
       .split("\n")[0] ?? text
   );
+}
+
+/** A page's exception for the caller, quoted: the page chose the words. */
+function pageScriptError(message: string): PureBrowserError {
+  return new PureBrowserError("PAGE_SCRIPT_ERROR", `The page's JavaScript threw ${JSON.stringify(message)}.`);
 }

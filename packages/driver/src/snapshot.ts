@@ -20,8 +20,6 @@ export interface AXNode {
 
 /** Rendering options. */
 export interface RenderOptions {
-  /** Stop after this many lines and say how many were left out. */
-  maxLines: number;
   /** Ref allocator for a DOM node. */
   refFor(backendNodeId: number): string;
   /** Pre-rendered lines of the frame an <iframe> element hosts, keyed by the iframe's backend node id. */
@@ -128,6 +126,18 @@ function prop(node: AXNode, name: string): unknown {
   return node.properties?.find((p) => p.name === name)?.value.value;
 }
 
+/** The parts of a node that the snapshot shows, whitespace collapsed. */
+export function readNode(node: AXNode): { role: string; name: string; prop(name: string): unknown } {
+  return { role: clean(node.role?.value), name: clean(node.name?.value), prop: (name) => prop(node, name) };
+}
+
+/** Whether a node gets a ref: a thing a user acts on, or anything else with a name that takes the focus. */
+export function isActionable(node: AXNode): boolean {
+  const { role, name } = readNode(node);
+  if (node.ignored || node.backendDOMNodeId === undefined) return false;
+  return INTERACTIVE.has(role) || (prop(node, "focusable") === true && name !== "" && !STRUCTURE.has(role) && role !== "RootWebArea");
+}
+
 /** The bracketed state flags of a node, in a fixed order. */
 function flags(node: AXNode, role: string): string[] {
   const out: string[] = [];
@@ -151,11 +161,10 @@ function flags(node: AXNode, role: string): string[] {
   return out;
 }
 
-/** Renders the tree rooted at the first node. Returns the lines, already truncated to maxLines. */
+/** Renders the whole tree rooted at the first node. */
 export function renderAXTree(nodes: AXNode[], options: RenderOptions): string[] {
   const byId = new Map(nodes.map((node) => [node.nodeId, node]));
   const root = nodes.find((node) => !node.parentId) ?? nodes[0];
-  // Everything is rendered, then tidied, then cut: cutting first spent the budget on lines that tidying merges.
   const lines: string[] = [];
   const emit = (depth: number, text: string) => {
     lines.push(`${"  ".repeat(depth)}- ${text}`);
@@ -225,10 +234,12 @@ export function renderAXTree(nodes: AXNode[], options: RenderOptions): string[] 
   };
 
   if (root) walk(root, 0, "");
-  const tidied = tidy(lines);
-  if (tidied.length <= options.maxLines) return tidied;
-  const omitted = tidied.length - options.maxLines;
-  return [...tidied.slice(0, options.maxLines), `- … ${omitted} more lines (raise --max, or snapshot a smaller part of the page)`];
+  return tidy(lines);
+}
+
+/** The first `max` lines, and one that says how many `more` there are. */
+export function cut(lines: string[], max: number, more: string): string[] {
+  return lines.length > max ? [...lines.slice(0, max), `… ${lines.length - max} more ${more}`] : lines;
 }
 
 const TEXT_LINE = /^(\s*)- text "(.*)"$/;

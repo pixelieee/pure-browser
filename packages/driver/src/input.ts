@@ -1,5 +1,5 @@
 // Native input: key chords and mouse clicks as Input.dispatch*Event parameter lists. Pure functions, no I/O.
-import { WebhandError } from "./errors.js";
+import { PureBrowserError } from "./errors.js";
 
 /** CDP modifier bits. */
 export const MODIFIERS = { Alt: 1, Control: 2, Meta: 4, Shift: 8 } as const;
@@ -52,16 +52,19 @@ const ALIASES: Record<string, string> = {
 export function parseChord(text: string): KeyChord {
   const parts = text === "+" ? ["+"] : text.split("+").map((part) => part.trim());
   const keyPart = parts.pop();
-  if (!keyPart) throw new WebhandError("INVALID_INPUT", `Empty key: "${text}".`);
+  if (!keyPart) throw new PureBrowserError("INVALID_INPUT", `Empty key: "${text}".`);
   let modifiers = 0;
   for (const raw of parts) {
     const name = (ALIASES[raw] ?? raw) as ModifierName;
-    if (!Object.hasOwn(MODIFIERS, name)) throw new WebhandError("INVALID_INPUT", `Unknown modifier "${raw}". Use Alt, Control, Meta or Shift.`);
+    if (!Object.hasOwn(MODIFIERS, name)) throw new PureBrowserError("INVALID_INPUT", `Unknown modifier "${raw}". Use Alt, Control, Meta or Shift.`);
     modifiers |= MODIFIERS[name];
   }
   const key = ALIASES[keyPart] ?? keyPart;
   if (!Object.hasOwn(NAMED, key) && [...key].length !== 1) {
-    throw new WebhandError("INVALID_INPUT", `Unknown key "${keyPart}". Use a single character or a name such as Enter, Tab, Escape, ArrowDown, F5.`);
+    throw new PureBrowserError(
+      "INVALID_INPUT",
+      `Unknown key "${keyPart}". Use a single character or a name such as Enter, Tab, Escape, ArrowDown, F5.`,
+    );
   }
   return { key, modifiers };
 }

@@ -1,17 +1,22 @@
-// The command registry: every webhand command, declared once. The CLI, the daemon and the MCP server all run these.
+// The command registry: every pure-browser command, declared once. The CLI, the daemon and the MCP server all run
+// these.
 import { writeFile } from "node:fs/promises";
-import { resolve as resolvePath } from "node:path";
-import type { ActionReport, ErrorInfo } from "@webhand/protocol";
-import { type Page, WebhandError, actions, observe } from "@webhand/driver";
+import type { ActionReport, ErrorInfo } from "@pure-browser/protocol";
+import { type Page, PureBrowserError, actions, cancelled, observe, toErrorInfo } from "@pure-browser/driver";
+import { type Asked, type How, type Verb, aim, recorded } from "@pure-browser/routines";
 import type { Args, Param } from "./args.js";
-import { formatError, formatPage, formatReport } from "./format.js";
-import type { Session } from "./session.js";
+import { type PageChanges, formatError, formatPage, formatReport, pageContent } from "./format.js";
+import { type Limits, admitFile, admitScript, admitUrl } from "./limits.js";
+import { ROUTINE } from "./routine/command.js";
+import type { Session, Waits } from "./session.js";
 
 /** What a command returns: text for a model, data for --json, and an optional image. */
 export interface Output {
   text: string;
   data: unknown;
   image?: { data: string; mime: string };
+  /** It did not get to its end, and the text says how far it came: a routine that stopped. */
+  failed?: true;
 }
 
 /** One command. */
@@ -19,7 +24,14 @@ export interface Command {
   name: string;
   summary: string;
   params: Param[];
-  run(session: Session, args: Args): Promise<Output>;
+  /** Checks the arguments against what the caller may do, and returns them with full paths and addresses. Throws NOT_ALLOWED. */
+  admit?: (args: Args, limits: Limits) => Args | Promise<Args>;
+  /** What it waits for before it runs. Default "page". */
+  waits?: (args: Args) => Waits;
+  /** True when it can change a page, so that its outcome matters even to a caller that stopped waiting. */
+  acts?: boolean;
+  /** `signal` aborts when the caller stopped waiting. The page held for the command knows it already. `limits` are the caller's. */
+  run(session: Session, args: Args, signal?: AbortSignal, limits?: Limits): Promise<Output>;
 }
 
 const PAGE: Param = { name: "page", type: "string", description: "Page id (p1, p2, ...). Default: the current page." };
@@ -46,7 +58,7 @@ const str = (args: Args, name: string) => args[name] as string | undefined;
 const num = (args: Args, name: string) => args[name] as number | undefined;
 
 /**
- * Parts of the reports turned off through WEBHAND_ABLATE, only for evaluation (packages/bench):
+ * Parts of the reports turned off through PURE_BROWSER_ABLATE, only for evaluation (packages/bench):
  * - "effects": actions answer a bare "ok", like a tool without outcome reports;
  * - "writes": reports keep everything but the state-changing requests, like a tool that shows the page after each
  *   action but not what was sent;
@@ -56,7 +68,7 @@ const num = (args: Args, name: string) => args[name] as number | undefined;
  * The `network` command stays available either way.
  */
 export function ablated(part: "effects" | "writes" | "advice", env: NodeJS.ProcessEnv = process.env): boolean {
-  return (env.WEBHAND_ABLATE ?? "").split(",").includes(part);
+  return (env.PURE_BROWSER_ABLATE ?? "").split(",").includes(part);
 }
 
 /** True when actions answer a bare "ok" (see ablated). */
@@ -80,11 +92,12 @@ function shown(report: ActionReport): ActionReport {
 async function reportAction(page: Page, args: Args, run: () => Promise<ActionReport>): Promise<Output> {
   const report = await run();
   if (effectsAblated()) return { text: "ok", data: report };
-  let changes: string[] | undefined;
+  let changes: PageChanges | undefined;
   if (args.diff !== false && page.lastSnapshot && !report.effects.navigation?.kind.startsWith("new") && !page.dialog && !page.closed) {
-    const after = await observe.snapshot(page, { diff: true }).catch(() => undefined);
-    changes = after?.changes?.slice(0, 60);
-    if (after?.changes && after.changes.length > 60) changes?.push(`… ${after.changes.length - 60} more changed lines (take a snapshot)`);
+    changes = await observe.snapshot(page, { diff: true, maxLines: 60 }).then(
+      (after) => after.changes,
+      (error: unknown) => ({ unread: toErrorInfo(error).message }),
+    );
   }
   return { text: formatReport(shown(report), changes, !ablated("advice")), data: changes ? { ...shown(report), changes } : shown(report) };
 }
@@ -94,14 +107,48 @@ function actOptions(args: Args): { settleMs?: number } {
   return settle === undefined ? {} : { settleMs: settle };
 }
 
-function action(name: string, summary: string, params: Param[], run: (page: Page, args: Args) => Promise<ActionReport>): Command {
+/** What a command asks for, as a routine would repeat it. */
+function askedFor(verb: Verb, args: Args, page: Page): Asked {
+  const text = { text: str(args, "text") };
+  const value = {
+    fill: text,
+    type: text,
+    press: { text: str(args, "keys") },
+    select: { text: str(args, "value") },
+    upload: { text: (args.files as string[] | undefined)?.length === 1 ? (args.files as string[])[0] : undefined },
+    scroll: { text: `${args.direction}${args.amount === undefined ? "" : ` ${args.amount}`}` },
+    dialog: { text: str(args, "choice") },
+    open: { text: str(args, "url") },
+  }[verb as string]?.text;
+  const how: How = {
+    ...(args.double ? { double: true } : {}),
+    ...(args.right ? { right: true } : {}),
+    ...(str(args, "modifiers") ? { modifiers: str(args, "modifiers") as string } : {}),
+  };
+  const answer = str(args, "text");
+  return {
+    do: verb,
+    ...(value === undefined ? {} : { value }),
+    ...(Object.keys(how).length ? { how } : {}),
+    ...(verb === "dialog" && page.dialog ? { dialog: { ...page.dialog, ...(answer === undefined ? {} : { answer }) } } : {}),
+  };
+}
+
+/** Runs an action, and keeps it for a routine. */
+async function doAction(session: Session, page: Page, verb: Verb, args: Args, run: () => Promise<ActionReport>): Promise<ActionReport> {
+  const asked = askedFor(verb, args, page);
+  return (await recorded(session.routines.records, page, asked, () => aim(page, asked, str(args, "target"), str(args, "epoch")), run)).report;
+}
+
+function action(name: Verb | "eval", summary: string, params: Param[], run: (page: Page, args: Args) => Promise<ActionReport>): Command {
   return {
     name,
     summary,
     params: [...params, PAGE, NO_DIFF, SETTLE],
+    acts: true,
     run: async (session, args) => {
       const page = await session.page(str(args, "page"));
-      return reportAction(page, args, () => run(page, args));
+      return reportAction(page, args, () => (name === "eval" ? run(page, args) : doAction(session, page, name, args, () => run(page, args))));
     },
   };
 }
@@ -117,10 +164,18 @@ export const COMMANDS: Command[] = [
       PAGE,
       SETTLE,
     ],
-    run: async (session, args) => {
+    waits: (args) => (args.new ? "session" : "page"),
+    acts: true,
+    admit: (args, limits) => ({ ...args, url: admitUrl(str(args, "url") as string, limits) }),
+    run: async (session, args, signal) => {
       const browser = await session.browser();
-      const page = args.new || browser.list().length === 0 ? await browser.newPage() : browser.page(str(args, "page"));
-      const report = await actions.navigate(page, str(args, "url") as string, actOptions(args));
+      const go = (page: Page) => doAction(session, page, "open", args, () => actions.navigate(page, str(args, "url") as string, actOptions(args)));
+      let report: ActionReport;
+      if (args.new || browser.list().length === 0) {
+        if (signal?.aborted) throw cancelled();
+        const page = await browser.newPage();
+        report = await page.exclusive(() => go(page), signal);
+      } else report = await go(browser.page(str(args, "page")));
       if (effectsAblated()) return { text: "ok", data: report };
       return { text: `${formatReport(shown(report), undefined, !ablated("advice"))}\nnext: snapshot to see the page`, data: shown(report) };
     },
@@ -148,7 +203,7 @@ export const COMMANDS: Command[] = [
         ...(args.interactive === true ? { interactive: true } : {}),
         ...(max === undefined ? {} : { maxLines: max }),
       });
-      return { text: observe.formatSnapshot(result), data: result };
+      return { text: observe.formatSnapshot(result, pageContent), data: result };
     },
   },
   action(
@@ -223,13 +278,16 @@ export const COMMANDS: Command[] = [
   action("hover", "Move the mouse over an element.", [TARGET, EPOCH], (page, args) =>
     actions.hover(page, { target: str(args, "target") as string, ...epochOf(args) }, actOptions(args)),
   ),
-  action(
-    "upload",
-    "Set the files of an <input type=file> (a file line in the snapshot) and read back the names and sizes it holds.",
-    [TARGET, { name: "files", type: "strings", positional: true, required: true, description: "File paths." }, EPOCH],
-    (page, args) =>
-      actions.upload(page, { target: str(args, "target") as string, files: args.files as string[], ...epochOf(args) }, actOptions(args)),
-  ),
+  {
+    ...action(
+      "upload",
+      "Set the files of an <input type=file> (a file line in the snapshot) and read back the names and sizes it holds.",
+      [TARGET, { name: "files", type: "strings", positional: true, required: true, description: "File paths, in the working folder." }, EPOCH],
+      (page, args) =>
+        actions.upload(page, { target: str(args, "target") as string, files: args.files as string[], ...epochOf(args) }, actOptions(args)),
+    ),
+    admit: async (args, limits) => ({ ...args, files: await Promise.all((args.files as string[]).map((file) => admitFile(file, limits))) }),
+  },
   action(
     "scroll",
     "Scroll the page, or the area under a --target, with the mouse wheel.",
@@ -267,12 +325,18 @@ export const COMMANDS: Command[] = [
       return actions.dialog(page, { accept: args.choice === "accept", ...(text === undefined ? {} : { text }) }, actOptions(args));
     },
   ),
-  action(
-    "eval",
-    "Run JavaScript in the page; the value of the last expression is returned.",
-    [{ name: "script", type: "string", positional: true, required: true, rest: true, description: "JavaScript." }],
-    (page, args) => actions.evaluate(page, { script: str(args, "script") as string }, actOptions(args)),
-  ),
+  {
+    ...action(
+      "eval",
+      "Run JavaScript in the page; the value of the last expression is returned. Off unless PURE_BROWSER_ALLOW has eval.",
+      [{ name: "script", type: "string", positional: true, required: true, rest: true, description: "JavaScript." }],
+      (page, args) => actions.evaluate(page, { script: str(args, "script") as string }, actOptions(args)),
+    ),
+    admit: (args, limits) => {
+      admitScript(limits);
+      return args;
+    },
+  },
   {
     name: "text",
     summary: "Visible text of the page or of one element.",
@@ -286,7 +350,7 @@ export const COMMANDS: Command[] = [
       const page = await session.page(str(args, "page"));
       const max = num(args, "max");
       const text = await observe.text(page, { ...targetOf(args), ...(max === undefined ? {} : { maxChars: max }) });
-      return { text, data: { text } };
+      return { text: text ? pageContent(text) : "no visible text", data: { text } };
     },
   },
   {
@@ -296,18 +360,23 @@ export const COMMANDS: Command[] = [
       { ...TARGET, positional: false, required: false },
       EPOCH,
       { name: "full", type: "boolean", description: "The whole page, not only the viewport." },
-      { name: "out", type: "string", description: "File to write (.png or .jpg)." },
+      { name: "out", type: "string", description: "File to write (.png or .jpg), in the working folder." },
       PAGE,
     ],
+    admit: async (args, limits) => {
+      const out = str(args, "out");
+      if (out === undefined) return args;
+      if (!/\.(png|jpe?g)$/i.test(out)) throw new PureBrowserError("INVALID_INPUT", "--out must end in .png or .jpg.");
+      return { ...args, out: await admitFile(out, limits, true) };
+    },
     run: async (session, args) => {
       const page = await session.page(str(args, "page"));
       const out = str(args, "out");
       const format = out && /\.jpe?g$/i.test(out) ? "jpeg" : "png";
       const shot = await observe.screenshot(page, { ...targetOf(args), fullPage: args.full === true, format });
       if (out) {
-        const path = resolvePath(out);
-        await writeFile(path, Buffer.from(shot.data, "base64"));
-        return { text: `saved ${path}`, data: { path, mime: shot.mime } };
+        await writeFile(out, Buffer.from(shot.data, "base64"));
+        return { text: `saved ${out}`, data: { path: out, mime: shot.mime } };
       }
       return {
         text: `screenshot of ${page.id} (${shot.mime})`,
@@ -376,13 +445,15 @@ export const COMMANDS: Command[] = [
       const page = await session.page(str(args, "page"));
       const max = num(args, "max");
       const body = await observe.responseBody(page, { id: str(args, "id") as string, ...(max === undefined ? {} : { maxChars: max }) });
-      return { text: body.truncated ? `${body.body}\n… truncated` : body.body, data: body };
+      return { text: `${pageContent(body.body)}${body.truncated ? "\n… truncated" : ""}`, data: body };
     },
   },
+  ROUTINE,
   {
     name: "tabs",
     summary: "List the pages this session opened; * marks the current one.",
     params: [],
+    waits: () => "none",
     run: async (session) => {
       const browser = await session.browser();
       const states = await Promise.all(browser.list().map((page) => page.state()));
@@ -396,6 +467,7 @@ export const COMMANDS: Command[] = [
     name: "tab",
     summary: "Make a page current.",
     params: [{ name: "id", type: "string", positional: true, required: true, description: "Page id." }],
+    waits: () => "session",
     run: async (session, args) => {
       const page = (await session.browser()).select(str(args, "id") as string);
       const state = await page.state();
@@ -404,15 +476,16 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "close",
-    summary: "Close a page (default: the current one).",
+    summary: "Close a page (default: the current one). A tab that was lent to the session stays open; the session lets go of it.",
     params: [{ name: "id", type: "string", positional: true, description: "Page id." }],
+    waits: (args) => (args.id ? "none" : "session"),
     run: async (session, args) => {
       const browser = await session.browser();
       const id = str(args, "id") ?? browser.current;
-      await browser.closePage(id);
+      const closed = await browser.closePage(id);
       return {
-        text: `closed ${id}${browser.current ? `; current: ${browser.current}` : "; no pages open"}`,
-        data: { closed: id, current: browser.current ?? null },
+        text: `${closed ? "closed" : "let go of"} ${id}${browser.current ? `; current: ${browser.current}` : "; no pages open"}`,
+        data: { [closed ? "closed" : "released"]: id, current: browser.current ?? null },
       };
     },
   },
@@ -420,6 +493,7 @@ export const COMMANDS: Command[] = [
     name: "status",
     summary: "Session, browser connection and pages.",
     params: [],
+    waits: () => "none",
     run: async (session) => {
       const lines = [`session: ${session.name}`, `browser: ${session.describe ?? `not connected yet (${session.target.kind})`}`];
       if (session.connected) {
@@ -447,6 +521,6 @@ function targetOf(args: Args): { target?: string; epoch?: string } {
 /** A command by name. Throws INVALID_INPUT for an unknown one. */
 export function findCommand(name: string): Command {
   const command = COMMANDS.find((candidate) => candidate.name === name);
-  if (!command) throw new WebhandError("INVALID_INPUT", `Unknown command "${name}". Run \`webhand help\`.`);
+  if (!command) throw new PureBrowserError("INVALID_INPUT", `Unknown command "${name}". Run \`pure-browser help\`.`);
   return command;
 }

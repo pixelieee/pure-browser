@@ -1,12 +1,24 @@
-// ExtensionTransport: the Transport over the webhand extension, which relays chrome.debugger inside the user's own
-// Chrome. The host listens on a loopback port; the extension connects out to it. Only a socket whose Origin is the
-// webhand extension is accepted, so a web page cannot pose as the extension. Root sessions are named "tab-<tabId>";
-// child sessions (out-of-process iframes) keep their DevTools session ids.
+// ExtensionTransport: the Transport over the pure-browser extension, which relays chrome.debugger inside the user's
+// own Chrome. The host listens on a loopback port; the extension connects out to it. Only a socket whose Origin is
+// the pure-browser extension is accepted, so a web page cannot pose as the extension, and then both ends prove that
+// they hold the pairing token, since any other program on the machine can listen on the port or make up an Origin.
+// Root sessions are named "tab-<tabId>"; child sessions (out-of-process iframes) keep their DevTools session ids.
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { AddressInfo } from "node:net";
-import { EXTENSION_PATH, EXTENSION_PORTS, type ExtensionEvent, type ExtensionReply, type HelloMessage, WIRE_PROTOCOL } from "@webhand/protocol";
+import {
+  EXTENSION_PATH,
+  EXTENSION_PORTS,
+  type ExtensionEvent,
+  type ExtensionReply,
+  type HelloMessage,
+  type ProofMessage,
+  WIRE_PROTOCOL,
+  type WelcomeMessage,
+  proofText,
+} from "@pure-browser/protocol";
 import { type WebSocket, WebSocketServer } from "ws";
-import { WebhandError } from "../errors.js";
-import { type CdpEvent, type OpenedTarget, type PageTarget, type Transport, TransportError } from "./transport.js";
+import { PureBrowserError } from "../errors.js";
+import { CALL_MS, type CdpEvent, type OpenedTarget, type PageTarget, type Settlers, type Transport, TransportError, limited } from "./transport.js";
 
 /** The id Chrome derives from the key in the extension's manifest. */
 export const EXTENSION_ID = "ficmkpkneeocfkhhjphepkpdlpjailko";
@@ -17,9 +29,7 @@ interface Route {
   cdpSessionId?: string;
 }
 
-interface Pending {
-  resolve(value: unknown): void;
-  reject(error: Error): void;
+interface Pending extends Settlers {
   tabId: number | undefined;
   sessionId: string | undefined;
 }
@@ -27,13 +37,12 @@ interface Pending {
 const rootSession = (tabId: number) => `tab-${tabId}`;
 const tabOf = (targetId: string) => {
   const match = /^tab-(\d+)$/.exec(targetId);
-  if (!match) throw new WebhandError("INVALID_INPUT", `Not an extension tab target: ${targetId}.`);
+  if (!match) throw new PureBrowserError("INVALID_INPUT", `Not an extension tab target: ${targetId}.`);
   return Number(match[1]);
 };
 
 /** A Transport over one connected extension. Create it with listenForExtension. */
 export class ExtensionTransport implements Transport {
-  readonly kind = "extension" as const;
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
   private readonly routes = new Map<string, Route>();
@@ -47,6 +56,8 @@ export class ExtensionTransport implements Transport {
     /** What the extension said about itself. */
     readonly hello: HelloMessage,
     private readonly onClose: () => void = () => undefined,
+    /** The limit of a call that names none. */
+    private readonly callMs = CALL_MS,
   ) {
     socket.on("message", (data) => this.onMessage(String(data)));
     socket.on("close", () => this.shutdown("the extension disconnected"));
@@ -69,14 +80,19 @@ export class ExtensionTransport implements Transport {
     await this.request("tab.close", { tabId: tabOf(targetId) });
   }
 
-  send<T = unknown>(sessionId: string, method: string, params: Record<string, unknown> = {}): Promise<T> {
+  async releasePage(targetId: string): Promise<void> {
+    const tabId = tabOf(targetId);
+    await this.request("tab.detach", { tabId });
+    this.dropTab(tabId, "the tab was given back");
+  }
+
+  send<T = unknown>(sessionId: string, method: string, params: Record<string, unknown> = {}, timeoutMs = this.callMs): Promise<T> {
     const route = this.routes.get(sessionId);
     if (!route) return Promise.reject(new TransportError("closed", `session ${sessionId} is not attached`));
     return this.request(
       "cdp",
       { tabId: route.tabId, ...(route.cdpSessionId ? { sessionId: route.cdpSessionId } : {}), method, params },
-      route.tabId,
-      sessionId,
+      { tabId: route.tabId, sessionId, timeoutMs },
     ) as Promise<T>;
   }
 
@@ -101,14 +117,19 @@ export class ExtensionTransport implements Transport {
 
   async close(): Promise<void> {
     this.socket.close();
-    this.shutdown("the extension connection was closed by webhand");
+    this.shutdown("the extension connection was closed by pure-browser");
   }
 
-  private request(method: string, params: Record<string, unknown>, tabId?: number, sessionId?: string): Promise<unknown> {
+  private request(
+    method: string,
+    params: Record<string, unknown>,
+    { tabId, sessionId, timeoutMs = this.callMs }: { tabId?: number; sessionId?: string; timeoutMs?: number } = {},
+  ): Promise<unknown> {
     if (this.closed) return Promise.reject(new TransportError("closed", "the extension is not connected"));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, tabId, sessionId });
+      const what = method === "cdp" ? String(params.method) : method;
+      this.pending.set(id, { ...limited({ resolve, reject }, what, timeoutMs, () => this.pending.delete(id)), tabId, sessionId });
       this.socket.send(JSON.stringify({ id, method, params }));
     });
   }
@@ -192,10 +213,14 @@ export class ExtensionTransport implements Transport {
 
 /** Options for listenForExtension. */
 export interface ListenOptions {
+  /** The pairing token, also in the extension's folder. Only an extension that holds it is accepted, and the other way round. */
+  token: string;
   /** Ports to try, in order. Default EXTENSION_PORTS. */
   ports?: readonly number[];
-  /** Accepted extension ids. Default [EXTENSION_ID] plus WEBHAND_EXTENSION_ID when set. */
+  /** Accepted extension ids. Default [EXTENSION_ID] plus PURE_BROWSER_EXTENSION_ID when set. */
   extensionIds?: string[];
+  /** The limit of each call to the browser. Default CALL_MS. */
+  callMs?: number;
 }
 
 /** A listening host. `connection` resolves with the first extension that connects. */
@@ -206,9 +231,23 @@ export interface ExtensionListener {
   close(): Promise<void>;
 }
 
+const parse = <T>(data: unknown): Partial<T> => {
+  try {
+    return (JSON.parse(String(data)) ?? {}) as Partial<T>;
+  } catch {
+    return {};
+  }
+};
+
 /** Starts listening for the extension on the first free loopback port of the list. */
-export async function listenForExtension(options: ListenOptions = {}): Promise<ExtensionListener> {
-  const ids = options.extensionIds ?? [EXTENSION_ID, ...(process.env.WEBHAND_EXTENSION_ID ? [process.env.WEBHAND_EXTENSION_ID] : [])];
+export async function listenForExtension(options: ListenOptions): Promise<ExtensionListener> {
+  const prove = (...what: Parameters<typeof proofText>) =>
+    createHmac("sha256", options.token)
+      .update(proofText(...what))
+      .digest();
+  /** Why the last extension that came was turned away, for the error when none is accepted. */
+  let turnedAway = "";
+  const ids = options.extensionIds ?? [EXTENSION_ID, ...(process.env.PURE_BROWSER_EXTENSION_ID ? [process.env.PURE_BROWSER_EXTENSION_ID] : [])];
   const origins = new Set(ids.map((id) => `chrome-extension://${id}`));
   const waiting: ((transport: ExtensionTransport) => void)[] = [];
   const ready: ExtensionTransport[] = [];
@@ -231,28 +270,36 @@ export async function listenForExtension(options: ListenOptions = {}): Promise<E
       server.close();
       continue;
     }
+    const address = server.address() as AddressInfo;
     server.on("connection", (socket) => {
+      socket.on("error", () => socket.terminate());
+      const reject = (reason: string) => {
+        turnedAway = reason;
+        const rejected: WelcomeMessage = { type: "rejected", reason };
+        socket.send(JSON.stringify(rejected));
+        socket.close(1008, "rejected");
+      };
       socket.once("message", (data) => {
-        let hello: HelloMessage;
-        try {
-          hello = JSON.parse(String(data)) as HelloMessage;
-        } catch {
-          socket.close(1008, "bad hello");
-          return;
-        }
-        if (hello.type !== "hello" || hello.protocol !== WIRE_PROTOCOL) {
-          socket.send(JSON.stringify({ type: "rejected", reason: `this host speaks protocol ${WIRE_PROTOCOL}` }));
-          socket.close(1008, "protocol mismatch");
-          return;
-        }
-        socket.send(JSON.stringify({ type: "welcome", token: "" }));
-        const transport = new ExtensionTransport(socket, hello);
-        const waiter = waiting.shift();
-        if (waiter) waiter(transport);
-        else ready.push(transport);
+        const hello = parse<HelloMessage>(data);
+        if (hello.type !== "hello" || hello.protocol !== WIRE_PROTOCOL || typeof hello.nonce !== "string")
+          return reject(`it speaks protocol ${String(hello.protocol)}, this pure-browser speaks ${WIRE_PROTOCOL}`);
+        const theirs = hello.nonce;
+        const ours = randomBytes(16).toString("hex");
+        const welcome: WelcomeMessage = { type: "welcome", nonce: ours, proof: prove("host", address.port, theirs, ours).toString("hex") };
+        // An extension with another token hangs up here without a word: to it, this host is the impostor.
+        turnedAway = "it is paired with another pure-browser home, or with an older pairing";
+        socket.send(JSON.stringify(welcome));
+        socket.once("message", (answer) => {
+          const given = Buffer.from(String(parse<ProofMessage>(answer).proof), "hex");
+          const expected = prove("extension", address.port, theirs, ours);
+          if (given.length !== expected.length || !timingSafeEqual(given, expected)) return reject("it does not hold the pairing token");
+          const transport = new ExtensionTransport(socket, hello as HelloMessage, undefined, options.callMs);
+          const waiter = waiting.shift();
+          if (waiter) waiter(transport);
+          else ready.push(transport);
+        });
       });
     });
-    const address = server.address() as AddressInfo;
     return {
       port: address.port,
       next: (timeoutMs) =>
@@ -262,9 +309,11 @@ export async function listenForExtension(options: ListenOptions = {}): Promise<E
           const timer = setTimeout(() => {
             waiting.splice(waiting.indexOf(onReady), 1);
             reject(
-              new WebhandError(
+              new PureBrowserError(
                 "NOT_CONNECTED",
-                `The webhand extension did not connect within ${timeoutMs} ms. Install it (webhand extension path) and keep Chrome open.`,
+                turnedAway
+                  ? `A pure-browser extension came but was not accepted: ${turnedAway}. Run \`pure-browser extension\`, then load the folder it prints in chrome://extensions, or press Reload there.`
+                  : `The pure-browser extension did not connect within ${timeoutMs} ms. Run \`pure-browser extension\`, load the folder it prints in chrome://extensions, and keep Chrome open.`,
               ),
             );
           }, timeoutMs);
@@ -281,5 +330,8 @@ export async function listenForExtension(options: ListenOptions = {}): Promise<E
         }),
     };
   }
-  throw new WebhandError("NOT_CONNECTED", `No free port for the extension: ${lastError instanceof Error ? lastError.message : String(lastError)}.`);
+  throw new PureBrowserError(
+    "NOT_CONNECTED",
+    `No free port for the extension: ${lastError instanceof Error ? lastError.message : String(lastError)}.`,
+  );
 }

@@ -1,14 +1,15 @@
-// The extension copies a few constants from @webhand/protocol (it ships without a bundler). They must not drift.
+// The extension copies a few constants from @pure-browser/protocol (it ships without a bundler). They must not drift.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import * as protocol from "@webhand/protocol";
+import * as protocol from "@pure-browser/protocol";
 import * as copy from "../dist/wire.js";
 
-test("wire constants match @webhand/protocol", () => {
+test("wire constants match @pure-browser/protocol", () => {
   assert.equal(copy.WIRE_PROTOCOL, protocol.WIRE_PROTOCOL);
   assert.deepEqual([...copy.EXTENSION_PORTS], [...protocol.EXTENSION_PORTS]);
   assert.equal(copy.EXTENSION_PATH, protocol.EXTENSION_PATH);
+  assert.equal(copy.proofText("host", 1, "a", "b"), protocol.proofText("host", 1, "a", "b"));
 });
 
 test("the service worker imports nothing but its own files", () => {
