@@ -1,3 +1,5 @@
+<img src="docs/assets/logo.png" alt="" width="96" height="96">
+
 # pure-browser
 
 **Browser use for local agents, that tells the agent what each action actually did.**
