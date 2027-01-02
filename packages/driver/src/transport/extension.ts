@@ -18,7 +18,8 @@ import {
 } from "@pure-browser/protocol";
 import { type WebSocket, WebSocketServer } from "ws";
 import { PureBrowserError } from "../errors.js";
-import { CALL_MS, type CdpEvent, type OpenedTarget, type PageTarget, type Settlers, type Transport, TransportError, limited } from "./transport.js";
+import { Link } from "./link.js";
+import { CALL_MS, type PageTarget, type Transport, TransportError } from "./transport.js";
 
 /** The id Chrome derives from the key in the extension's manifest. */
 export const EXTENSION_ID = "ficmkpkneeocfkhhjphepkpdlpjailko";
@@ -29,9 +30,10 @@ interface Route {
   cdpSessionId?: string;
 }
 
-interface Pending extends Settlers {
-  tabId: number | undefined;
-  sessionId: string | undefined;
+/** What a call belongs to. */
+interface Scope {
+  tabId?: number;
+  sessionId?: string;
 }
 
 const rootSession = (tabId: number) => `tab-${tabId}`;
@@ -42,14 +44,8 @@ const tabOf = (targetId: string) => {
 };
 
 /** A Transport over one connected extension. Create it with listenForExtension. */
-export class ExtensionTransport implements Transport {
-  private nextId = 1;
-  private readonly pending = new Map<number, Pending>();
+export class ExtensionTransport extends Link<Scope> implements Transport {
   private readonly routes = new Map<string, Route>();
-  private readonly events = new Set<(event: CdpEvent) => void>();
-  private readonly opened = new Set<(target: OpenedTarget) => void>();
-  private readonly gone = new Set<(targetId: string, reason: string) => void>();
-  private closed = false;
 
   constructor(
     private readonly socket: WebSocket,
@@ -59,6 +55,7 @@ export class ExtensionTransport implements Transport {
     /** The limit of a call that names none. */
     private readonly callMs = CALL_MS,
   ) {
+    super();
     socket.on("message", (data) => this.onMessage(String(data)));
     socket.on("close", () => this.shutdown("the extension disconnected"));
     socket.on("error", () => this.shutdown("the extension connection failed"));
@@ -96,25 +93,6 @@ export class ExtensionTransport implements Transport {
     ) as Promise<T>;
   }
 
-  onEvent(listener: (event: CdpEvent) => void): () => void {
-    this.events.add(listener);
-    return () => this.events.delete(listener);
-  }
-
-  onPageOpened(listener: (target: OpenedTarget) => void): () => void {
-    this.opened.add(listener);
-    return () => this.opened.delete(listener);
-  }
-
-  onPageGone(listener: (targetId: string, reason: string) => void): () => void {
-    this.gone.add(listener);
-    return () => this.gone.delete(listener);
-  }
-
-  isClosed(): boolean {
-    return this.closed;
-  }
-
   async close(): Promise<void> {
     this.socket.close();
     this.shutdown("the extension connection was closed by pure-browser");
@@ -123,15 +101,11 @@ export class ExtensionTransport implements Transport {
   private request(
     method: string,
     params: Record<string, unknown>,
-    { tabId, sessionId, timeoutMs = this.callMs }: { tabId?: number; sessionId?: string; timeoutMs?: number } = {},
+    { timeoutMs = this.callMs, ...scope }: Scope & { timeoutMs?: number } = {},
   ): Promise<unknown> {
-    if (this.closed) return Promise.reject(new TransportError("closed", "the extension is not connected"));
-    const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      const what = method === "cdp" ? String(params.method) : method;
-      this.pending.set(id, { ...limited({ resolve, reject }, what, timeoutMs, () => this.pending.delete(id)), tabId, sessionId });
-      this.socket.send(JSON.stringify({ id, method, params }));
-    });
+    if (this.isClosed()) return Promise.reject(new TransportError("closed", "the extension is not connected"));
+    const what = method === "cdp" ? String(params.method) : method;
+    return this.ask(scope, what, timeoutMs, (id) => this.socket.send(JSON.stringify({ id, method, params })));
   }
 
   private onMessage(text: string): void {
@@ -142,13 +116,10 @@ export class ExtensionTransport implements Transport {
       return;
     }
     if ("id" in message) {
-      const pending = this.pending.get(message.id);
-      if (!pending) return;
-      this.pending.delete(message.id);
       if ("error" in message) {
         const reason = message.error.code === "detached" || message.error.code === "no_tab" ? "closed" : "protocol";
-        pending.reject(new TransportError(reason, message.error.message));
-      } else pending.resolve(message.result ?? {});
+        this.answer(message.id, new TransportError(reason, message.error.message));
+      } else this.answer(message.id, { result: message.result });
       return;
     }
     switch (message.type) {
@@ -160,7 +131,7 @@ export class ExtensionTransport implements Transport {
         } else if (message.method === "Target.detachedFromTarget") {
           this.dropSession(String(message.params.sessionId ?? ""), "the frame session ended");
         }
-        for (const listener of this.events) listener({ sessionId, method: message.method, params: message.params });
+        this.tellEvent({ sessionId, method: message.method, params: message.params });
         break;
       }
       case "detached":
@@ -170,8 +141,7 @@ export class ExtensionTransport implements Transport {
         this.dropTab(message.tabId, "the tab was closed");
         break;
       case "tab_opened":
-        for (const listener of this.opened)
-          listener({ targetId: rootSession(message.tabId), openerTargetId: rootSession(message.openerTabId), url: message.url });
+        this.tellOpened({ targetId: rootSession(message.tabId), openerTargetId: rootSession(message.openerTabId), url: message.url });
         break;
       default:
         break;
@@ -180,34 +150,27 @@ export class ExtensionTransport implements Transport {
 
   private dropSession(sessionId: string, reason: string): void {
     this.routes.delete(sessionId);
-    for (const [id, pending] of this.pending) {
-      if (pending.sessionId !== sessionId) continue;
-      this.pending.delete(id);
-      pending.reject(new TransportError("closed", reason));
-    }
+    this.drop((scope) => scope.sessionId === sessionId, reason);
   }
 
   private dropTab(tabId: number, reason: string): void {
     const root = rootSession(tabId);
     const wasAttached = this.routes.has(root);
     for (const [sessionId, route] of this.routes) if (route.tabId === tabId) this.dropSession(sessionId, reason);
-    for (const [id, pending] of this.pending) {
-      if (pending.tabId !== tabId) continue;
-      this.pending.delete(id);
-      pending.reject(new TransportError("closed", reason));
-    }
-    if (wasAttached) for (const listener of this.gone) listener(root, reason);
+    this.drop((scope) => scope.tabId === tabId, reason);
+    if (wasAttached) this.tellGone(root, reason);
   }
 
-  private shutdown(reason: string): void {
-    if (this.closed) return;
-    this.closed = true;
-    for (const pending of this.pending.values()) pending.reject(new TransportError("closed", reason));
-    this.pending.clear();
+  protected takePages(): string[] {
     const roots = [...this.routes.keys()].filter((sessionId) => sessionId.startsWith("tab-"));
     this.routes.clear();
-    for (const root of roots) for (const listener of this.gone) listener(root, reason);
-    this.onClose();
+    return roots;
+  }
+
+  protected override shutdown(reason: string): boolean {
+    const first = super.shutdown(reason);
+    if (first) this.onClose();
+    return first;
   }
 }
 
