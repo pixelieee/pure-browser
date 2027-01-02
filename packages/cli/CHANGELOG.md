@@ -38,3 +38,5 @@
 - A routine that is restored, mended or saved while a run of it goes on keeps that change, also when it comes from another
   session. The end of the run used to write the old file back.
 - `close` lets go of a tab that was lent to the session, and says so, instead of closing it.
+- The MCP server answers a line that is JSON but no request (`null`, a number, a list) with an error. `null` ended it
+  before, and the others got no answer.

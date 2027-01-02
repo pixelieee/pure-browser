@@ -91,14 +91,18 @@ export async function serveMcp(options: ClientOptions, limits: Limits, version: 
   const inFlight = new Set<Promise<void>>();
   for await (const line of lines) {
     if (!line.trim()) continue;
-    let request: JsonRpcRequest;
+    let request: unknown;
     try {
-      request = JSON.parse(line) as JsonRpcRequest;
+      request = JSON.parse(line);
     } catch {
       write({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
       continue;
     }
-    const task = handle(request).finally(() => inFlight.delete(task));
+    if (typeof request !== "object" || request === null || Array.isArray(request)) {
+      write({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request: expected one object per line" } });
+      continue;
+    }
+    const task = handle(request as JsonRpcRequest).finally(() => inFlight.delete(task));
     inFlight.add(task);
   }
   await Promise.all(inFlight);
