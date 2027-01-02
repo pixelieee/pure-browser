@@ -263,6 +263,31 @@ describe("mcp", () => {
       COMMANDS.map((command) => command.name).filter((name) => name !== "eval"),
     );
   });
+
+  test("a line that is no request gets an error, and the next one its answer", async () => {
+    const home = await mkdtemp(join(tmpdir(), "pure-browser-mcp-"));
+    const child = spawn(process.execPath, [fileURLToPath(new URL("../dist/main.js", import.meta.url)), "mcp"], {
+      env: { ...process.env, PURE_BROWSER_HOME: home },
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    let text = "";
+    child.stdout.on("data", (chunk) => {
+      text += chunk;
+    });
+    const ping = JSON.stringify({ jsonrpc: "2.0", id: 7, method: "ping" });
+    child.stdin.end(["null", "5", `[${ping}]`, "{", ping, ""].join("\n"));
+    const code = await new Promise((resolve) => child.on("close", resolve));
+    await rm(home, { recursive: true, force: true });
+    const replies = text
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(
+      replies.map((reply) => reply.error?.code ?? reply.id),
+      [-32600, -32600, -32600, -32700, 7],
+    );
+    assert.equal(code, 0);
+  });
 });
 
 describe("daemon start", () => {
